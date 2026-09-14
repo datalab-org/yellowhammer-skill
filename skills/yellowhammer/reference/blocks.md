@@ -1,0 +1,71 @@
+# Blocks
+
+A block renders one kind of instrument data attached to an item. The registry is
+**live-queryable**, so fetch it rather than trusting any list in a document:
+
+```
+scripts/dl info | jq '.block_types'
+```
+
+`dl` caches it for an hour. The table below was generated from the demo instance and
+is here for orientation only — the live registry is authoritative.
+
+| blocktype | name | accepted extensions |
+|---|---|---|
+| `chat` | Whinchat assistant | - |
+| `comment` | Comment | - |
+| `cv` | Cyclic Voltammetry | `.mpr` `.txt` |
+| `cycle` | Electrochemical cycling | `.mpr` `.txt` `.xls` `.xlsx` `.res` `.nda` `.ndax` `.csv` `.bdf` `.bdf.csv` `.bdf.parquet` `.bdf.gz` |
+| `dsc` | DSC | `.txt` |
+| `eis` | EIS | `.txt` `.mpr` `.pssession` |
+| `ftir` | FTIR | `.asp` `.txt` |
+| `gpc` | GPC/SEC | `.xlsx` `.xls` `.xlsx` `.xlsm` `.xlsb` `.odf` `.ods` `.odt` |
+| `insitu-nmr` | NMR insitu | `.zip` |
+| `insitu-uvvis` | UV-Vis insitu | `.zip` |
+| `insitu-xrd` | XRD insitu | `.zip` |
+| `media` | Media | `.png` `.jpeg` `.jpg` `.tif` `.tiff` `.mp4` `.mov` `.webm` `.pdf` `.svg` |
+| `ms` | Mass spectrometry | `.asc` `.txt` |
+| `nmr` | NMR | `.zip` `.jdx` `.dx` `.jdf` |
+| `notsupported` | Not Supported | - |
+| `raman` | Raman spectroscopy | `.txt` `.wdf` |
+| `tabular` | Tabular Data Block | `.csv` `.txt` `.tsv` `.dat` `.xls` `.xlsx` `.xlsm` `.xlsb` `.odf` `.ods` `.odt` |
+| `uv-vis` | UV-Vis | `.Raw8.txt` `.txt` |
+| `xps` | XPS Block | `.VGD` `.vgd` |
+| `xrd` | Powder XRD | `.xrdml` `.xy` `.dat` `.xye` `.rasx` `.cif` `.raw` `.brml` |
+
+## Selecting the right files
+
+`dl files ls|get --ext-class BLOCKTYPE` selects the files a given block type can parse.
+It is a **union** of two signals, because neither works alone:
+
+- accepted extensions over-match — `.dat` and `.raw` are claimed by several block types
+- block file references under-match — a block's `file_id` is frequently `null` even
+  when the item carries a parseable file
+
+So `--ext-class xrd` on the demo's `NMC811_e1` returns exactly the one
+`112136-mythen_summed.dat` and skips the 1.4 MB `slurry.jpg` on the same item.
+
+## Local parsing vs datalab's parser
+
+**Prefer local parsing.** `dl files get` then `dl_plot.py` gives you the numbers, costs
+no server work, and is a pure read.
+
+`dl_plot.py` handles columnar ASCII: `.dat`, `.xy`, `.xye`, `.csv`, and anything else
+whose numeric rows can be read by skipping non-numeric lines. Pass `--x-col`/`--y-col`
+when the layout is unusual.
+
+**Binary formats cannot be parsed locally** — `.xrdml`, `.brml`, `.rasx`, Bruker NMR
+project directories, `.mpr` from Biologic. For those, datalab's server-side parser is
+the only option, which means creating or regenerating a block.
+
+### Regenerating a block is a write
+
+`POST /update-block` calls `_save_block_to_db()` — it persists to the database and
+returns the generated plot payload, which can be megabytes of bokeh JSON. So:
+
+- `dl blocks ls ITEM_ID` — inventory only, no regeneration, safe
+- regenerating or creating a block — goes through the write ritual in `writes.md`
+
+If you do read generated output, extract the `ColumnDataSource` arrays from the bokeh
+document and write those to a CSV for `dl_plot.py`. Never let the whole document into
+the conversation.
