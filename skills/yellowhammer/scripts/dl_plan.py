@@ -29,11 +29,56 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dl_env import api_key, base_url, load  # noqa: E402
-
 SHARED = {"demo", "public"}
 ENDPOINT = {"create": "new-sample", "update": "save-item", "delete": "delete-sample"}
+
+
+def env():
+    """DATALAB_URL and DATALAB_API_KEY, from the environment or ./.env.
+
+    The .env format is documented as plain KEY=value with no quotes, so parsing
+    it needs no helper. If a value looks quoted, say so rather than silently
+    stripping -- a key with quotes attached produces a 401 that reads like a
+    wrong key, which is a bad half-hour.
+    """
+    out = {k: os.environ.get(k) for k in ("DATALAB_URL", "DATALAB_API_KEY")}
+    if not all(out.values()):
+        envfile = Path(os.environ.get("DATALAB_ENV_FILE", ".env"))
+        if envfile.is_file():
+            for line in envfile.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, _, v = line.partition("=")
+                    out.setdefault(k.strip(), None)
+                    out[k.strip()] = out.get(k.strip()) or v.strip()
+    missing = [k for k in ("DATALAB_URL", "DATALAB_API_KEY") if not out.get(k)]
+    if missing:
+        raise SystemExit(
+            f"dl_plan: {', '.join(missing)} not set.\n"
+            "  Put them in .env, one per line, unquoted:\n"
+            "      DATALAB_URL=https://demo-api.datalab-org.io\n"
+            "      DATALAB_API_KEY=your_key_here\n"
+            "  Never pass the key on a command line or paste it into the chat --\n"
+            "  it would be recorded in shell history and in the transcript.")
+    for k, v in out.items():
+        if v and len(v) > 1 and v[0] == v[-1] and v[0] in "\"'":
+            raise SystemExit(f"dl_plan: {k} in .env is quoted. Remove the quotes.")
+    return out["DATALAB_URL"].rstrip("/"), out["DATALAB_API_KEY"]
+
+
+def resolve_api(url: str) -> str:
+    """A datalab UI serves HTML and advertises its API in a meta tag; the API
+    host does not. Pointing at the UI otherwise fails confusingly: it returns
+    200 with HTML for every path, so the status check passes and jq then chokes.
+    """
+    import re
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            body = r.read(8192).decode("utf-8", "replace")
+    except Exception:
+        return url
+    m = re.search(r'x_datalab_api_url"\s+content="([^"]+)"', body)
+    return m.group(1).rstrip("/") if m else url
 
 
 def get_json(url: str, key: str | None = None):
@@ -54,11 +99,10 @@ def main() -> int:
     ap.add_argument("--data", help="@file.json, - for stdin, or inline JSON")
     ap.add_argument("--type", default="samples", help="item type for create")
     args = ap.parse_args()
-    load()
 
-    api = base_url()
+    url, key = env()
+    api = resolve_api(url)
     prefix = (get_json(f"{api}/info") or {}).get("data", {}).get("attributes", {}).get("identifier_prefix")
-    key = api_key(prefix)
 
     spec = args.data
     text = sys.stdin.read() if spec == "-" else (
@@ -117,11 +161,10 @@ def main() -> int:
 
     print("  Nothing has been sent. Show this plan to the user and wait for approval.")
     print("  After they approve, run exactly:\n")
-    print(f'    CFG=$(python3 {Path(__file__).parent}/dl_env.py --curl-config)')
-    print(f'    curl --config "$CFG" -X POST -H "Content-Type: application/json" \\')
-    print(f'         --data @{path} \\')
-    print(f'         "{api}/{ENDPOINT[args.action]}/"')
-    print(f'    rm -f "$CFG" {path}')
+    print(f'    curl -sS -X POST -H "Content-Type: application/json" \\')
+    print(f'         -H "DATALAB-API-KEY: $DATALAB_API_KEY" \\')
+    print(f'         --data @{path} "{api}/{ENDPOINT[args.action]}/"')
+    print(f'    rm -f {path}')
     return 0
 
 

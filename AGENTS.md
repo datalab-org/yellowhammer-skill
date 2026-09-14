@@ -12,18 +12,18 @@ on, it goes inside there.
 | `skills/yellowhammer/SKILL.md` | the entrypoint; keep it short and route to `reference/` |
 | `skills/yellowhammer/reference/` | the actual substance — API facts, traps, recipes |
 | `skills/yellowhammer/assets/compact.jq` | item compaction filter |
-| `skills/yellowhammer/scripts/dl_env.py` | credential resolution only |
 | `skills/yellowhammer/scripts/dl_plan.py` | read-only write preview |
 | `tests/` | `test_skill.py` (portability), `smoke.sh` (live) |
 | `docs/` | human-facing; never loaded by an agent |
 
 ## Invariants
 
-1. **Do not add scripts.** This skill deliberately has two, and each has a reason a
-   document cannot serve: keeping the key out of argv, and enforcing the write gate
-   whether or not anyone read the instructions. Everything else is the agent writing
-   curl or Python. A wrapper for reads was written once, measured at ~1,960 lines
-   against a 22-line hand-written equivalent, and deleted.
+1. **Do not add scripts.** This skill deliberately has one, and it exists for a reason a
+   document cannot serve: the write preview must be a tool result rather than the
+   agent's own account of what it is about to send. Everything else is the agent writing
+   curl or Python. A read wrapper was written once, measured at ~1,960 lines against a
+   22-line hand-written equivalent, and deleted; a credential helper followed it once
+   the `.env` format was pinned down in documentation.
 2. **Never add a script that performs a write.** It would be a write-capable binary that
    a permission rule aimed at `curl` misses — measured, that is exactly how a deny list
    was bypassed. `dl_plan.py` previews and prints a command; it must stay read-only, and

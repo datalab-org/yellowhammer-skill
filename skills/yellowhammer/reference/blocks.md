@@ -4,7 +4,7 @@ A block renders one kind of instrument data attached to an item. The registry is
 **live-queryable**, so fetch it rather than trusting any list in a document:
 
 ```sh
-curl --config "$CFG" "$API/info/blocks" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/info/blocks" \
   | jq -r '.data[] | "\(.id)\t\(.attributes.accepted_file_extensions // [] | join(" "))"'
 ```
 
@@ -46,9 +46,9 @@ Take the union. On the demo's `NMC811_e1` that picks exactly the one
 `112136-mythen_summed.dat` and skips the 1.4 MB `slurry.jpg` on the same item.
 
 ```sh
-EXTS=$(curl --config "$CFG" "$API/info/blocks" \
+EXTS=$(curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/info/blocks" \
   | jq -r '.data[] | select(.id=="xrd") | .attributes.accepted_file_extensions[]')
-curl --config "$CFG" "$API/get-item-data/$ID" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$ID" \
   | jq -r --args '.item_data.files[]? | select(.name | endswith($ARGS.positional[])) | .name' $EXTS
 ```
 

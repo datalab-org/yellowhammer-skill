@@ -10,8 +10,7 @@ writes `ask`, which is what makes the structural read/write split load-bearing:
 
 ```jsonc
 "permissions": {
-  "allow": ["Bash(python3 skills/yellowhammer/scripts/dl_env.py:*)",
-            "Bash(python3 skills/yellowhammer/scripts/dl_plan.py:*)"]
+  "allow": ["Bash(python3 skills/yellowhammer/scripts/dl_plan.py:*)"]
 }
 ```
 

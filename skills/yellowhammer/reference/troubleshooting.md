@@ -5,24 +5,37 @@ Most failures are plain HTTP status codes, since you are calling the API directl
 
 ## 401 with an apparently correct key
 
-`dl_env.py` reports which variable it used. Key resolution order is
-**prefixed variable first**, mirroring datalab's own behaviour:
+Almost always the `.env` format. It must be plain `KEY=value`:
 
-1. `<PREFIX>_DATALAB_API_KEY` — e.g. `DEMO_DATALAB_API_KEY` on the demo instance,
-   whose `identifier_prefix` is `demo`
-2. `DATALAB_API_KEY`
-3. a `.env` file: `$DATALAB_ENV_FILE`, then `./.env`, then the repo root, then
-   `~/.config/yellowhammer/.env`
+```
+DATALAB_URL=https://demo-api.datalab-org.io
+DATALAB_API_KEY=your_key_here
+```
 
-**`.env` values are often quoted.** A naive `cut -d= -f2-` leaves the quotes attached
-and the server returns 401 as if the key were wrong. `dl_env.py` strips them.
+- **quotes** are the classic one. `DATALAB_API_KEY="abc"` sends `"abc"` including the
+  quotes, and the server rejects it exactly as it would a wrong key. A 43-character key
+  measuring 45 is the tell.
+- **spaces** around `=`, or a trailing comment on the same line, land in the value.
+- **wrong name.** These exact names are required: the datalab Python client reads
+  `DATALAB_API_KEY`, so a variant like `DATALAB_INSTANCE_API_KEY` leaves the
+  upload / data-block escape hatch with no key at all.
 
-A stale prefixed variable silently beating a correct `DATALAB_API_KEY` is a real
-footgun. `python3 scripts/dl_env.py` reports the URL and a key fingerprint.
+Check without printing the key:
 
-Never pass the key on a command line — it would be recorded in shell history and in
-the agent transcript. `DATALAB_ENV_FILE=none` disables file loading, for tests that
-must run with no credentials.
+```sh
+set -a; . ./.env; set +a; echo ${#DATALAB_API_KEY}
+```
+
+A Python-client-only quirk: it probes `<PREFIX>_DATALAB_API_KEY` before
+`DATALAB_API_KEY`, so a stale `DEMO_DATALAB_API_KEY` silently wins. Your curl calls are
+unaffected.
+
+## HTML instead of JSON, or "Cannot iterate over null"
+
+`DATALAB_URL` is the **UI** host. It returns HTTP 200 with an HTML page for every path,
+so the status looks fine and `jq` then fails on the body. Either use the API host
+(`demo-api.datalab-org.io`), or resolve it from the meta tag as the SKILL.md preflight
+does.
 
 ## 401/403 on a specific item
 

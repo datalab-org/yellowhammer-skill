@@ -25,7 +25,7 @@ unclear units, and unreadable reagent names are all worth one question.
 ## 3. Resolve reagents to real items
 
 ```sh
-curl --config "$CFG" "$API/search-items?query=Na2CO3&types=starting_materials" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/search-items?query=Na2CO3&types=starting_materials" \
   | jq -c '.items[] | {item_id, name, chemform, barcode}'
 ```
 
@@ -33,7 +33,7 @@ Or search the full starting-materials listing locally, which is one request and 
 you match on formula as well as name:
 
 ```sh
-curl --config "$CFG" "$API/starting-materials/" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/starting-materials/" \
   | jq -c '.items[] | select(.chemform // "" | test("Co3O4"; "i")) | {item_id, name, chemform}'
 ```
 

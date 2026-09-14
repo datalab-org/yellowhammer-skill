@@ -16,26 +16,33 @@ ok(){ pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad(){ fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 check(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 
-CFG=$(python3 $ENV --curl-config) || { echo "cannot resolve credentials"; exit 2; }
-API=$(python3 $ENV --url)
-trap 'rm -f "$CFG"' EXIT
+# Exactly the preflight SKILL.md documents -- if this breaks, the docs are wrong.
+set -a; . ./.env 2>/dev/null; set +a
+[ -n "${DATALAB_API_KEY:-}" ] || { echo "no DATALAB_API_KEY; see .env.example"; exit 2; }
+API=${DATALAB_URL:-https://demo-api.datalab-org.io}; API=${API%/}
+D=$(curl -sS "$API" | sed -n 's/.*x_datalab_api_url" content="\([^"]*\)".*/\1/p' | head -1)
+API=${D:-$API}
+# No space after the colon, so this survives eval in check() unquoted.
+AUTH="-H DATALAB-API-KEY:$DATALAB_API_KEY"
 
 echo "== A. credentials =="
-check "curl config is not world-readable" "[ \"\$(stat -f '%Sp' '$CFG')\" = '-rw-------' ]"
-check "config does not leak into argv"    "! grep -q DATALAB-API-KEY <<<'$CFG'"
-check "authenticates"                     "curl --config '$CFG' '$API/get-current-user/' | jq -e .display_name"
+check "documented .env format parses"     "[ ${#DATALAB_API_KEY} -gt 20 ]"
+check "key is not quoted in .env"         "! grep -qE '^DATALAB_API_KEY=[\"'\"'\"']' .env"
+check "UI-or-API url resolves to the API" "curl -sS '$API/info' | jq -e .data.attributes.server_version"
+check "authenticates"                     "curl -sS $AUTH '$API/get-current-user/' | jq -e .display_name"
+check ".env is gitignored"                "git check-ignore -q .env"
 
 echo "== B. documented API facts =="
 # Each of these is asserted somewhere in reference/. If one breaks, the docs lie.
-check "/samples/ keys its list 'samples'"        "curl --config '$CFG' '$API/samples/' | jq -e '.samples|length>0'"
-check "/starting-materials/ keys it 'items'"     "curl --config '$CFG' '$API/starting-materials/' | jq -e '.items|length>0'"
-check "/collections needs no trailing slash"     "curl --config '$CFG' '$API/collections' | jq -e 'has(\"data\")'"
-check "/info/blocks still lists xrd"             "curl --config '$CFG' '$API/info/blocks' | jq -e '[.data[].id]|index(\"xrd\")'"
-check "listings carry creators and nblocks"      "curl --config '$CFG' '$API/samples/' | jq -e '.samples[0]|has(\"creators\") and has(\"nblocks\")'"
+check "/samples/ keys its list 'samples'"        "curl -sS $AUTH '$API/samples/' | jq -e '.samples|length>0'"
+check "/starting-materials/ keys it 'items'"     "curl -sS $AUTH '$API/starting-materials/' | jq -e '.items|length>0'"
+check "/collections needs no trailing slash"     "curl -sS $AUTH '$API/collections' | jq -e 'has(\"data\")'"
+check "/info/blocks still lists xrd"             "curl -sS $AUTH '$API/info/blocks' | jq -e '[.data[].id]|index(\"xrd\")'"
+check "listings carry creators and nblocks"      "curl -sS $AUTH '$API/samples/' | jq -e '.samples[0]|has(\"creators\") and has(\"nblocks\")'"
 
 echo "== C. the relationship claim =="
 # The central documented fact: /item-graph is the only complete edge source.
-curl --config "$CFG" "$API/item-graph" -o /tmp/yh_graph.json 2>/dev/null
+curl -sS $AUTH "$API/item-graph" -o /tmp/yh_graph.json 2>/dev/null
 got=$(jq -r '[.edges[].data] as $e
   | [$e[]|select(.source=="AN000811").target] as $a
   | ($a + [$e[]|select([.source]|inside($a)).target]) | unique - ["AN000811"]
@@ -44,19 +51,19 @@ got=$(jq -r '[.edges[].data] as $e
   && ok "item-graph descends to the sample and both cells" \
   || bad "item-graph traversal gave: '$got'"
 # ...and that parent_items alone would NOT have found them, which is why we say so.
-kids=$(curl --config "$CFG" "$API/get-item-data/NMC811_e1_c2" | jq -r '.parent_items|length')
+kids=$(curl -sS $AUTH "$API/get-item-data/NMC811_e1_c2" | jq -r '.parent_items|length')
 [ "$kids" = "0" ] \
   && ok "parent_items is indeed incomplete (still true)" \
   || bad "parent_items now reports $kids parents - reference/data-model.md may be stale"
 
 echo "== D. compaction filter =="
-raw=$(curl --config "$CFG" "$API/get-item-data/jdb2_e1_c1" | wc -c)
-cmp=$(curl --config "$CFG" "$API/get-item-data/jdb2_e1_c1" | jq -c -f skills/yellowhammer/assets/compact.jq | wc -c)
+raw=$(curl -sS $AUTH "$API/get-item-data/jdb2_e1_c1" | wc -c)
+cmp=$(curl -sS $AUTH "$API/get-item-data/jdb2_e1_c1" | jq -c -f skills/yellowhammer/assets/compact.jq | wc -c)
 if [ "$cmp" -gt 0 ] && [ $((raw / cmp)) -ge 5 ]; then ok "compact.jq reduces >=5x ($raw -> $cmp)"
 else bad "compact.jq only $((raw / (cmp==0?1:cmp)))x"; fi
-check "compact.jq keeps file_id"   "curl --config '$CFG' '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e '.files[0].file_id'"
-check "compact.jq keeps refcode"   "curl --config '$CFG' '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e .refcode"
-check "compact.jq censuses chat"   "curl --config '$CFG' '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e '[.blocks[]|select(.blocktype==\"chat\")]|length>0'"
+check "compact.jq keeps file_id"   "curl -sS $AUTH '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e '.files[0].file_id'"
+check "compact.jq keeps refcode"   "curl -sS $AUTH '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e .refcode"
+check "compact.jq censuses chat"   "curl -sS $AUTH '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e '[.blocks[]|select(.blocktype==\"chat\")]|length>0'"
 
 if [ "${1:-}" != "--read-only" ]; then
 echo "== E. write preview (read-only by construction) =="
@@ -77,7 +84,7 @@ grep -q "not reversible" <<<"$out" && ok "delete irreversibility flagged"  || ba
 out=$($PLAN create NMC811_e1 --data '{"name":"x"}' 2>&1)
 grep -q "ALREADY EXISTS" <<<"$out" && ok "create-over-existing is flagged" || bad "no overwrite warning"
 # The item must be untouched by all of the above.
-nm=$(curl --config "$CFG" "$API/get-item-data/NMC811_e1" | jq -r .item_data.name)
+nm=$(curl -sS $AUTH "$API/get-item-data/NMC811_e1" | jq -r .item_data.name)
 [ "$nm" = "NMC-811 electrode films" ] && ok "previews left the item unchanged" || bad "item changed: $nm"
 fi
 

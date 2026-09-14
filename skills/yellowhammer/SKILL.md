@@ -13,28 +13,49 @@ made from.
 
 **Write the code yourself.** datalab is a plain JSON REST API; the work is curl, `jq`,
 and a few lines of Python. This skill is mostly knowledge — the endpoint shapes, the
-traps, and the handful of facts that are expensive to rediscover. There are exactly two
-scripts, and both earn it: `dl_env.py` keeps your API key out of argv, and
-`dl_plan.py` previews a write so your approval is informed. Neither can mutate anything.
+traps, and the handful of facts that are expensive to rediscover. There is exactly one
+script, `dl_plan.py`, which previews a write so the user's approval is informed. It is
+read-only and cannot mutate anything.
 
 **Every path below is relative to this file's directory.**
 
 ## Preflight
 
+Credentials come from `.env` in the working directory, or the environment. The format is
+plain `KEY=value`, **unquoted**:
+
 ```
-python3 scripts/dl_env.py            # prints the URL and a key fingerprint, never the key
-CFG=$(python3 scripts/dl_env.py --curl-config)
-curl --config "$CFG" "$(python3 scripts/dl_env.py --url)/get-current-user/"
+DATALAB_URL=https://demo-api.datalab-org.io
+DATALAB_API_KEY=your_key_here
 ```
 
-`--curl-config` writes a 0600 file holding the auth header. Use it rather than
-`-H "DATALAB-API-KEY: $KEY"`, which puts the key in argv, in shell history, and in your
-own transcript. Delete it when done.
+Load and check in one go:
 
-Two traps it exists to absorb: `.env` values are frequently quoted, so a naive
-`cut -d= -f2-` yields a key with quotes attached and a baffling 401; and datalab probes
-a **prefixed** variable first, so a stale `DEMO_DATALAB_API_KEY` silently beats
-`DATALAB_API_KEY`.
+```sh
+set -a; . ./.env; set +a
+API=${DATALAB_URL%/}
+# A datalab UI advertises its API in a meta tag; the API host does not. This
+# resolves either form and is a no-op when the URL is already correct.
+D=$(curl -sS "$API" | sed -n 's/.*x_datalab_api_url" content="\([^"]*\)".*/\1/p' | head -1)
+API=${D:-$API}
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-current-user/" | jq -e .display_name
+```
+
+Export `API` and reuse it. Referring to `$DATALAB_API_KEY` by name keeps the key out of
+your transcript — **never expand it, echo it, or paste it into the conversation.**
+
+**If `DATALAB_URL` is not set, ask the user which instance to use.** Never ask for the
+API key in the conversation; a key typed into a chat is in the transcript and the session
+log permanently. Ask them to add it to `.env` instead.
+
+What the failures look like:
+
+| Symptom | Cause |
+|---|---|
+| `jq` says "Cannot iterate over null", body is HTML | `DATALAB_URL` is the UI host and the meta-tag detection above was skipped |
+| 401 with a key you believe is right | the value is quoted in `.env`, so the quotes travel with it |
+| variable empty after sourcing | quotes, spaces around `=`, or the wrong name |
+| hangs forever | the Python client prompting for a key — see `reference/api.md` |
 
 If you cannot reach the instance at all, you may be in a sandbox with networking
 disabled — see `reference/troubleshooting.md`.
@@ -65,7 +86,7 @@ and finding one. Node types include `blocks`; filter those out before traversing
 Items are fat. Pipe them through the compaction filter before reading one:
 
 ```
-curl --config "$CFG" "$API/get-item-data/$ID" | jq -f assets/compact.jq
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$ID" | jq -f assets/compact.jq
 ```
 
 That is typically a 10–15x reduction. **Never print a whole item or a full listing into

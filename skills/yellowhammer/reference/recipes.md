@@ -1,13 +1,16 @@
 # Recipes
 
-Worked solutions. Assumes:
+Worked solutions. All of them assume the preflight from SKILL.md has run:
 
-```
-CFG=$(python3 scripts/dl_env.py --curl-config)
-API=$(python3 scripts/dl_env.py --url)
+```sh
+set -a; . ./.env; set +a
+API=${DATALAB_URL%/}
+D=$(curl -sS "$API" | sed -n 's/.*x_datalab_api_url" content="\([^"]*\)".*/\1/p' | head -1)
+API=${D:-$API}
 ```
 
-Delete `$CFG` when you are done.
+`$DATALAB_API_KEY` is referred to by name, never expanded into a command you write
+down — that keeps it out of the transcript.
 
 ## Plot the data for everything made from a starting material
 
@@ -15,8 +18,8 @@ The canonical yellowhammer task, start to finish. On the demo instance barcode
 `AN000811` (NMC-811) leads to one electrode sample and two coin cells.
 
 ```sh
-curl --config "$CFG" "$API/item-graph"            -o graph.json
-curl --config "$CFG" "$API/starting-materials/"   -o sm.json
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/item-graph"            -o graph.json
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/starting-materials/"   -o sm.json
 
 ID=$(jq -r '.items[] | select(.barcode=="AN000811").item_id' sm.json)
 
@@ -29,7 +32,7 @@ KIDS=$(jq -r --arg r "$ID" '
 
 # Locate the XRD files on each descendant.
 for k in $KIDS; do
-  curl --config "$CFG" "$API/get-item-data/$k" \
+  curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$k" \
     | jq -r --arg k "$k" '.item_data.files[]?
         | select(.name | endswith(".dat"))
         | "\($k)\t\(.immutable_id)\t\(.name)"'
@@ -37,7 +40,7 @@ done > files.tsv
 
 while IFS=$'\t' read -r item fid name; do
   mkdir -p "data/$item"
-  curl --config "$CFG" "$API/files/$fid/$name" -o "data/$item/$name"
+  curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/files/$fid/$name" -o "data/$item/$name"
 done < files.tsv
 ```
 
@@ -52,14 +55,14 @@ electrode.
 For a stricter file filter, intersect with what an `xrd` block actually accepts:
 
 ```sh
-curl --config "$CFG" "$API/info/blocks" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/info/blocks" \
   | jq -r '.data[] | select(.id=="xrd") | .attributes.accepted_file_extensions[]'
 ```
 
 ## What has someone been working on lately?
 
 ```sh
-curl --config "$CFG" "$API/samples/" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" \
   | jq -c '.samples[]
       | select(any(.creators[]?; .display_name | test("Bocarsly"; "i")))
       | {item_id, name, type, date, nblocks}' \
@@ -72,7 +75,7 @@ The listing endpoints already carry `creators`, `date`, `nblocks`, `nfiles` and
 ## Which items have a given block type?
 
 ```sh
-curl --config "$CFG" "$API/samples/" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" \
   | jq -c '.samples[] | select(any(.blocks[]?; .blocktype=="cycle")) | {item_id, name}'
 ```
 
@@ -81,7 +84,7 @@ curl --config "$CFG" "$API/samples/" \
 ```sh
 # Server-side. Note starting_materials must be requested explicitly -- the
 # server's default types are samples and cells only.
-curl --config "$CFG" "$API/search-items?query=sodium&types=samples,cells,starting_materials" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/search-items?query=sodium&types=samples,cells,starting_materials" \
   | jq -c '.items[] | {item_id, name, type}'
 ```
 
@@ -90,8 +93,8 @@ Do that to files and `rg` them rather than pulling them into context:
 
 ```sh
 mkdir -p items
-curl --config "$CFG" "$API/samples/" | jq -r '.samples[].item_id' | while read -r id; do
-  curl --config "$CFG" "$API/get-item-data/$id" -o "items/$id.json"
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" | jq -r '.samples[].item_id' | while read -r id; do
+  curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$id" -o "items/$id.json"
 done
 rg -l 'sol-gel' items/
 ```
@@ -101,7 +104,7 @@ Say so before running that — it is one request per item.
 ## Read one item without drowning in it
 
 ```sh
-curl --config "$CFG" "$API/get-item-data/$ID" | jq -f assets/compact.jq
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$ID" | jq -f assets/compact.jq
 ```
 
 Add `| jq '{item_id, name, chemform, blocks: [.blocks[].blocktype], files}'` to go
@@ -114,6 +117,6 @@ context:
 
 ```sh
 for id in $(cat ids.txt); do
-  curl --config "$CFG" "$API/get-item-data/$id" | jq -f assets/compact.jq
+  curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$id" | jq -f assets/compact.jq
 done > batch.jsonl
 ```

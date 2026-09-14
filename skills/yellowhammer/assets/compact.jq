@@ -1,6 +1,6 @@
 # Reduce a /get-item-data response to something worth putting in a context window.
 #
-#   curl --config "$CFG" "$API/get-item-data/$ID" | jq -f assets/compact.jq
+#   curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$ID" | jq -f assets/compact.jq
 #
 # Typical reduction is 10-15x; on an item carrying chat history it is far more,
 # because bokeh_plot_data and b64_encoded_image dominate and are pure noise here.

@@ -10,17 +10,24 @@ Checked against the live demo instance and `datalab-api` v0.5.3.
 
 ## Auth
 
-Header `DATALAB-API-KEY`. Get it via `scripts/dl_env.py --curl-config`, which writes a
-0600 curl config so the key stays out of argv and your transcript.
+Header `DATALAB-API-KEY`, from `$DATALAB_API_KEY` in `.env` (plain `KEY=value`,
+unquoted). Refer to it by variable name; never expand it into a command you write down.
 
-Resolution order is **prefixed variable first**: on an instance whose
-`identifier_prefix` is `demo`, `DEMO_DATALAB_API_KEY` beats `DATALAB_API_KEY`.
+One quirk that only affects the **Python client**: it probes a prefixed variable first,
+so on an instance whose `identifier_prefix` is `demo`, a stale `DEMO_DATALAB_API_KEY`
+silently beats `DATALAB_API_KEY`. Your own curl calls are unaffected.
 
 ## Endpoints
 
 ```sh
-CFG=$(python3 scripts/dl_env.py --curl-config); API=$(python3 scripts/dl_env.py --url)
-curl --config "$CFG" "$API/samples/" | jq '.samples | length'
+set -a; . ./.env; set +a
+API=${DATALAB_URL%/}
+D=$(curl -sS "$API" | sed -n 's/.*x_datalab_api_url" content="\([^"]*\)".*/\1/p' | head -1)
+API=${D:-$API}
+```
+
+```sh
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" | jq '.samples | length'
 ```
 
 | Method | Path | Notes |

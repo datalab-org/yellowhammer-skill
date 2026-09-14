@@ -98,7 +98,7 @@ are automated test data, so they are identifiable on a shared instance.
 To clean up, list first and show the list:
 
 ```sh
-curl --config "$CFG" "$API/samples/" \
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" \
   | jq -r '.samples[] | select(.item_id | startswith("yhtest_")) | .item_id'
 ```
 

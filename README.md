@@ -69,16 +69,16 @@ calls fail until that is enabled. See `docs/harnesses.md`.
 ## Almost no code
 
 datalab is a plain JSON REST API, and a coding agent can call it. So this skill is
-mostly **knowledge**: 336 lines of code against 719 of documentation.
+mostly **knowledge**: 205 lines of code against 800 of documentation.
 
 The canonical task — find a starting material by barcode, traverse to everything made
 from it, download only the XRD files, plot them — is **22 lines** of curl, `jq` and
 matplotlib written on the spot:
 
 ```sh
-CFG=$(python3 scripts/dl_env.py --curl-config); API=$(python3 scripts/dl_env.py --url)
-curl --config "$CFG" "$API/item-graph" -o graph.json
-ID=$(curl --config "$CFG" "$API/starting-materials/" \
+set -a; . ./.env; set +a; API=${DATALAB_URL%/}
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/item-graph" -o graph.json
+ID=$(curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/starting-materials/" \
      | jq -r '.items[] | select(.barcode=="AN000811").item_id')
 # ...traverse graph.json, pick .dat files, download, plot. See reference/recipes.md.
 ```
@@ -90,8 +90,7 @@ What survives is only what cannot be a document:
 
 | | Why it exists |
 |---|---|
-| `scripts/dl_env.py` (99) | writes a 0600 curl config so the API key never enters argv, shell history, or an agent transcript. Absorbs two traps: `.env` values are often quoted, and datalab probes a *prefixed* key variable first. |
-| `scripts/dl_plan.py` (129) | previews a write — **read-only, it cannot mutate**. It shows the diff, flags a shared instance or a non-test delete, and prints the curl to run. Its value is that the preview is a *tool result* rather than the agent's own account of what it is about to send. |
+| `scripts/dl_plan.py` (172) | previews a write — **read-only, it cannot mutate**. It shows the diff, flags a shared instance or a non-test delete, and prints the curl to run. Its value is that the preview is a *tool result* rather than the agent's own account of what it is about to send. |
 | `assets/compact.jq` (33) | the one piece of real domain knowledge — which datalab fields are enormous. 15x reduction on a typical item. |
 
 ### Writes, and what actually stops them
