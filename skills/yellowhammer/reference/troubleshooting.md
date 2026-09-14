@@ -1,7 +1,7 @@
 # Troubleshooting
 
 Most failures are plain HTTP status codes, since you are calling the API directly.
-`dl_write.py` exits **7** when a guard refuses.
+`dl_plan.py` is read-only and exits 0; it prints the command for you to approve.
 
 ## 401 with an apparently correct key
 

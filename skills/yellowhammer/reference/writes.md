@@ -1,48 +1,60 @@
 # Writing to datalab
 
-Read the write contract in `SKILL.md` first. Nothing here overrides it: **the user must
-approve each write in the conversation before `--confirm` is passed.**
+Read the write contract in `SKILL.md` first. Nothing here overrides it: preview, show
+the user, wait for their reply, then send.
 
-## The two-step ritual
+## The ritual
 
+```sh
+python3 scripts/dl_plan.py update ITEM_ID --data @patch.json   # read-only preview
+# show the output verbatim, name the instance, wait for approval, then run the
+# curl command the preview printed.
 ```
-scripts/dl_write.py create ITEM_ID --data @payload.json          # prints a plan, sends nothing
-# show the plan, get approval, then:
-DATALAB_WRITE_OK=1 scripts/dl_write.py create ITEM_ID --data @payload.json --confirm
-```
 
-`--data` accepts `@file.json`, `-` for stdin, or inline JSON. **Prefer a file**: inline
-JSON in a shell command is a quoting minefield and makes the harness's approval dialog
-unreadable.
+`dl_plan.py` cannot write. It only GETs. The gate is the human approving the printed
+`curl ... -X POST`, through the harness's own permission prompt.
 
-## Guards
+## What actually enforces this
 
-| Guard | Behaviour |
+Very little, and it is worth being precise:
+
+| Control | Strength |
 |---|---|
-| dry run | the default; `--confirm` is the opt-in, not `--dry-run` |
-| shared instance | writes to `identifier_prefix` `demo`/`public` refused unless `DATALAB_WRITE_OK=1` |
-| create over existing | hard refusal — `/save-item/` would clobber silently |
-| update | sends only the fields you supply; `/save-item/` merges server-side |
-| delete | refuses anything not named `yhtest_*` without `--any-item` |
+| Human keeps `DATALAB_API_KEY` out of the environment until a write is wanted | real capability separation |
+| Harness approval prompt on the POST command | real, if Bash is not broadly allowlisted |
+| The instruction in SKILL.md | cooperative only |
 
-All refusals exit 7.
+datalab API keys carry the issuing user's **full permissions**; there is no read-only
+key, and a per-item GET-only share token is not a substitute. So no permission rule can
+express "reads yes, writes no" for a shell-issued REST call. This was measured: a deny
+list matching `curl` failed to prevent a write, while denying the interpreters outright
+blocked reads as well.
+
+Do not install a script that performs writes in order to "guard" them. Such a script is
+itself a write-capable binary that a deny rule aimed at `curl` will miss — which is
+exactly how the measured bypass happened.
 
 ## Envelopes
 
-These differ and are easy to reverse. `dl_write.py` handles them; direct Python must not
-get them wrong:
+```
+create   POST /new-sample/    {"new_sample_data": {...item, "item_id":…, "type":…},
+                               "generate_id_automatically": false}    -> 201
+update   POST /save-item/     {"item_id": …, "data": {...}}           -> 200
+delete   POST /delete-sample/ {"item_id": …}                          -> 200
+```
 
-```
-create   POST /new-sample/   {"new_sample_data": {...item, "item_id":…, "type":…},
-                              "generate_id_automatically": false}     -> 201
-update   POST /save-item/    {"item_id": …, "data": {...}}            -> 200
-delete   POST /delete-sample/{"item_id": …}                           -> 200
-```
+`/save-item/` **merges** server-side — verified by sending only `{"name": ...}` and
+watching `chemform`, `description` and `synthesis_description` survive. Send only the
+fields you mean to change. Echoing a whole fetched item back replays stale `blocks_obj`
+and `revision` state and invites a lost update, and makes the bytes sent differ from the
+diff the user approved.
+
+`/new-sample/` will overwrite silently if the id exists. `dl_plan.py` checks and warns;
+if you hand-roll a create, check first.
 
 ## Payload shape
 
-Only `item_id` and `type` are structurally required; everything else is schema-driven.
-A useful sample payload:
+Only `item_id` and `type` are structurally required. A useful sample:
 
 ```json
 {
@@ -58,30 +70,38 @@ A useful sample payload:
 }
 ```
 
-Constituents want **real `item_id`s**, not free text — look them up with `dl find`
-first, so the new item joins the relationship graph. Note `quantity` and `unit` are
-separate fields on write, even though compaction folds them together on read.
+Constituents want **real `item_id`s**, not free text, so the new item joins the
+relationship graph. Look them up first. `quantity` and `unit` are separate on write,
+even though `compact.jq` folds them together on read.
 
-Naming a collection that does not exist will create it as a side effect. Say so in the
-plan you show the user.
+Naming a collection that does not exist creates it as a side effect. Say so in the plan.
+
+## Uploads and blocks
+
+Not previewed by `dl_plan.py`; get the same approval before running either.
+
+File upload is multipart and is the one place the Python client earns its keep:
+
+```python
+from datalab_api import DatalabClient
+DatalabClient.interactive = False
+with DatalabClient(URL, log_level="ERROR") as c:
+    c.upload_file(item_id="ID", file_path="scan.xrdml")     # note the argument names
+    c.create_data_block(item_id="ID", block_type="xrd", file_ids=[...])  # block_type required
+```
 
 ## Test items
 
-Name them `yhtest_<date>_<suffix>` with a `[yh-test]` title prefix and a description
-saying they are automated test data. This makes them identifiable in a shared instance
-and is what `delete` requires by default.
+Name them `yhtest_<date>_<suffix>` with a `[yh-test]` title and a description saying they
+are automated test data, so they are identifiable on a shared instance.
 
-To clean up, **list first, show the list, then delete one at a time**:
+To clean up, list first and show the list:
 
 ```sh
 curl --config "$CFG" "$API/samples/" \
   | jq -r '.samples[] | select(.item_id | startswith("yhtest_")) | .item_id'
 ```
 
-Show that list to the user and get approval for it. Then delete each id
-individually — one `--confirm` per item.
-
-Do **not** pipe that list into `xargs ... --confirm`. SKILL.md forbids looping
-`--confirm` for a reason: a single approval would then cover an unbounded number of
-deletions, and if the filter or the listing is wider than you expected, the blast
-radius is the whole instance.
+Get approval for that list, then delete them **one at a time**. Do not pipe it into
+`xargs`: a single approval would then cover an unbounded number of deletions, and if the
+filter is wider than you expected the blast radius is the whole instance.

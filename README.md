@@ -91,13 +91,32 @@ What survives is only what cannot be a document:
 | | Why it exists |
 |---|---|
 | `scripts/dl_env.py` (99) | writes a 0600 curl config so the API key never enters argv, shell history, or an agent transcript. Absorbs two traps: `.env` values are often quoted, and datalab probes a *prefixed* key variable first. |
-| `scripts/dl_write.py` (204) | a safety interlock, not a convenience. Dry-run-by-default and the shared-instance refusal hold even if nobody reads SKILL.md, and keeping writes in a separate program is what lets a harness allowlist reads without permitting mutation. |
+| `scripts/dl_plan.py` (129) | previews a write — **read-only, it cannot mutate**. It shows the diff, flags a shared instance or a non-test delete, and prints the curl to run. Its value is that the preview is a *tool result* rather than the agent's own account of what it is about to send. |
 | `assets/compact.jq` (33) | the one piece of real domain knowledge — which datalab fields are enormous. 15x reduction on a typical item. |
 
-**Writes are guarded:** dry-run is the default posture (`--confirm` is the opt-in), the
-preview names the target instance first, and writes to a shared instance are refused
-unless `DATALAB_WRITE_OK=1`. The harness allowlist in `.claude/settings.json` adds a
-fourth layer; without it the other three still hold.
+### Writes, and what actually stops them
+
+Honestly: nothing in this repo can. The agent holds a full-permission key and a shell.
+
+datalab has no read-only API keys, so **no permission rule can express "reads yes, writes
+no"** for a shell-issued REST call. We measured this: a deny list matching `curl` did not
+prevent a write, while denying the interpreters outright blocked reads as well.
+
+An earlier draft shipped a write-capable `dl_write.py` and called it a safety interlock.
+That was wrong twice over — its dry-run default is one extra call to step over, and the
+script was itself a write-capable binary that a `curl`-shaped deny rule misses. It was
+replaced by a read-only previewer.
+
+The controls that are real, in order:
+
+1. the human keeping `DATALAB_API_KEY` out of the environment except when a write is
+   intended — the only true capability separation available today
+2. the harness's approval prompt on the `curl ... -X POST` command, which is why
+   `.claude/settings.json` allowlists only the read-only scripts and deliberately does
+   **not** allowlist `curl` or `python3` broadly
+3. the instruction in SKILL.md, which is cooperative
+
+See `docs/upstream.md` — read-only API keys would collapse this to one line of config.
 
 ## Lineage
 

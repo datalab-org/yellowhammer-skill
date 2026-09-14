@@ -15,7 +15,7 @@ made from.
 and a few lines of Python. This skill is mostly knowledge — the endpoint shapes, the
 traps, and the handful of facts that are expensive to rediscover. There are exactly two
 scripts, and both earn it: `dl_env.py` keeps your API key out of argv, and
-`dl_write.py` is a safety interlock on mutations.
+`dl_plan.py` previews a write so your approval is informed. Neither can mutate anything.
 
 **Every path below is relative to this file's directory.**
 
@@ -101,24 +101,38 @@ block, which is a write. See `reference/blocks.md`.
 
 ## Writing to datalab
 
-**This skill requires explicit user approval in the conversation before any write.**
-Cite this rule when you pause; it is the reason you are pausing.
+**Never construct and send a write in one step.** Preview it, show the user, wait for
+their reply, then send it.
 
-Use `scripts/dl_write.py` rather than POSTing yourself. It is dry-run by default, it
-refuses to write to a shared instance without `DATALAB_WRITE_OK=1`, it refuses to create
-over an existing item, and it will not delete anything not named `yhtest_*`.
+```
+python3 scripts/dl_plan.py create ITEM_ID --data @item.json
+python3 scripts/dl_plan.py update ITEM_ID --data @patch.json
+python3 scripts/dl_plan.py delete ITEM_ID
+```
 
-1. Run the command **without** `--confirm`. It sends nothing and prints the target
-   instance and the exact payload or diff.
-2. Show that plan to the user and ask for approval in plain language. **Name the
-   instance URL.** End your turn and wait.
-3. Only after they approve **in a message**, re-run the identical command with
-   `--confirm`.
+`dl_plan.py` is **read-only** — it cannot write. It fetches the current item, shows
+exactly what would change, flags a shared instance and a non-test delete, and prints the
+curl command to run. Show that output to the user verbatim, **name the instance URL**,
+and end your turn. Only after they approve in a message, run the printed command.
 
-One approval covers only the plan you showed. Never loop `--confirm` over a list.
+The preview matters because it is a *tool result* rather than your own account of what
+you are about to send. Do not paraphrase it.
 
-Uploading a file and creating a block are also writes and are not wrapped — see
-`reference/writes.md` for their payloads, and get the same approval first.
+**Be honest about what enforces this.** Nothing in this skill can stop a write; the
+agent holds a full-permission key and a shell. The real controls are, in order:
+
+1. the human keeping `DATALAB_API_KEY` out of the environment except when a write is
+   intended — the only true capability separation available today
+2. the harness's own approval prompt on the `curl ... -X POST` command
+3. this instruction
+
+datalab has no read-only API keys — a key carries the issuing user's full permissions —
+so a permission rule cannot express "reads yes, writes no". Measured: a deny list
+matching `curl` did not prevent a write, because the request can be issued another way.
+Treat the ritual above as something you follow, not something that is imposed on you.
+
+Uploading a file and creating a block are also writes, and are not previewed by
+`dl_plan.py` — see `reference/writes.md` for their payloads and get the same approval.
 
 Note `POST /update-block` **persists to the database**, so regenerating a block is a
 write even though it feels like a read.

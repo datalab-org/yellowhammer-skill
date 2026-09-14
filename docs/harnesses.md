@@ -10,13 +10,17 @@ writes `ask`, which is what makes the structural read/write split load-bearing:
 
 ```jsonc
 "permissions": {
-  "allow": ["Bash(python3 skills/yellowhammer/scripts/dl_env.py:*)"],
-  "ask":   ["Bash(python3 skills/yellowhammer/scripts/dl_write.py:*)"]
+  "allow": ["Bash(python3 skills/yellowhammer/scripts/dl_env.py:*)",
+            "Bash(python3 skills/yellowhammer/scripts/dl_plan.py:*)"]
 }
 ```
 
-Reads are plain curl, so there is nothing to allowlist for them. Mutations live in
-their own program, which is what makes the `ask` rule meaningful.
+Only the read-only scripts are allowlisted. `curl` and `python3` are deliberately left
+off, so any POST hits the default approval prompt and a human sees the literal command.
+
+Do not try to allowlist `curl` for reads and deny it for writes: Bash permission
+matching is prefix-based and cannot express "a POST to this endpoint". We tested it --
+a deny list of `Bash(curl:*new-sample*)` and friends did not prevent a write.
 
 ## Codex CLI — installs and validates, not yet exercised
 

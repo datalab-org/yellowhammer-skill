@@ -4,6 +4,27 @@ Things this repository works around that would be better fixed in the client its
 Ranked by value x likelihood of acceptance / invasiveness. Every claim below was
 verified against v0.5.3 source or the live demo instance while building this skill.
 
+## 0. Read-only API keys
+
+A datalab API key carries the issuing user's **full permissions**. There is no scoped or
+read-only key, and the GET-only notion that exists (`active_users_or_get_only`, used for
+per-item share tokens) is not a general substitute.
+
+That matters for any automated consumer, and especially for an LLM agent. Measured while
+building this skill: because reads and writes are the same credential over the same
+transport, **no client-side permission rule can express "reads yes, writes no"**. A deny
+list matching `curl` failed to prevent a write; denying the interpreters outright blocked
+reads too. The only real control left is withholding the credential entirely, which is
+far too coarse for "let the agent explore my data but not change it".
+
+A read-only key would make that a one-line configuration, and would be useful well beyond
+agents — dashboards, notebooks, CI, shared analysis scripts. Proposed: a `scopes` field on
+`ApiKey`, honoured in `_get_base_permissions`, defaulting to full access so nothing
+changes for existing keys.
+
+This is the single change that would most improve datalab's safety story for automated
+clients, and it is the only one on this list that cannot be worked around downstream.
+
 ## 1. Expose `/item-graph`, and stop discarding `parent_items`/`child_items`
 
 `get_item()` returns `item["item_data"]`, silently dropping the `parent_items` and

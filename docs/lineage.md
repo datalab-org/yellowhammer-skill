@@ -13,7 +13,7 @@ pydantic-AI agent in
 | `code_writer_output` + the 447-line `CODE_PROMPT` | `reference/api.md` plus a shell |
 | `process_prompt_with_images`, `parse_file_paths`, `verify_and_load_image` | native multimodal input |
 | `%%llm` cell magic (`magics.py`) | the agent CLI itself |
-| `create_item` tool + `INGEST_PROMPT` | `dl_write.py create` (guarded) + `reference/ingest.md` |
+| `create_item` tool + `INGEST_PROMPT` | `dl_plan.py` preview + the approval ritual + `reference/ingest.md` |
 | chromadb vector search (commented out) | dropped — `/search-items` plus ripgrep is better at this scale and has no index to keep fresh |
 | **`utils.process_item_for_chat`** | **kept**, as the 16-line `assets/compact.jq` |
 

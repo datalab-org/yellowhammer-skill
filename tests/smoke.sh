@@ -11,7 +11,6 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 ENV=skills/yellowhammer/scripts/dl_env.py
-DW=skills/yellowhammer/scripts/dl_write.py
 pass=0; fail=0
 ok(){ pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad(){ fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
@@ -60,21 +59,26 @@ check "compact.jq keeps refcode"   "curl --config '$CFG' '$API/get-item-data/jdb
 check "compact.jq censuses chat"   "curl --config '$CFG' '$API/get-item-data/jdb2_e1_c1' | jq -f skills/yellowhammer/assets/compact.jq | jq -e '[.blocks[]|select(.blocktype==\"chat\")]|length>0'"
 
 if [ "${1:-}" != "--read-only" ]; then
-echo "== E. write guards (nothing is sent) =="
-# Strip DATALAB_WRITE_OK: writes.md tells users to set it and dl_env reads .env,
-# so without this the --confirm probe below would really create an item.
-G="env -u DATALAB_WRITE_OK python3 $DW"
-out=$($G create yhtest_smoke_guard --data '{"name":"[yh-test] guard"}' 2>&1)
-grep -q "DRY RUN" <<<"$out"        && ok "dry run is the default"          || bad "no DRY RUN banner"
-grep -q "SHARED PUBLIC" <<<"$out"  && ok "shared-instance warning shown"   || bad "no shared warning"
-grep -q "$API" <<<"$out"           && ok "plan names the instance"         || bad "plan omits instance"
-$G create yhtest_smoke_guard --data '{"name":"x"}' --confirm >/dev/null 2>&1
-[ $? -eq 7 ] && ok "confirm refused on shared instance (exit 7)" || bad "shared guard did not refuse"
-$G delete NMC811_e1 >/dev/null 2>&1
-[ $? -eq 7 ] && ok "delete refuses a non-test item (exit 7)"    || bad "delete guard did not refuse"
-$G create NMC811_e1 --data '{"name":"x"}' >/dev/null 2>&1
-[ $? -eq 7 ] && ok "create refuses to overwrite (exit 7)"       || bad "overwrite guard did not refuse"
-check "update sends only the payload" "! grep -q 'existing, \\*\\*' skills/yellowhammer/scripts/dl_write.py"
+echo "== E. write preview (read-only by construction) =="
+PLAN="python3 skills/yellowhammer/scripts/dl_plan.py"
+# The strongest assertion available: the previewer issues no request with a body.
+check "dl_plan makes no request with a body" \
+  "python3 -c \"import ast;t=ast.parse(open('skills/yellowhammer/scripts/dl_plan.py').read());import sys;sys.exit(0 if not [n for n in ast.walk(t) if isinstance(n,ast.Call) and any(k.arg=='data' for k in n.keywords)] else 1)\""
+check "no write-capable script is shipped" \
+  "! ls skills/yellowhammer/scripts/dl_write.py 2>/dev/null"
+out=$($PLAN update NMC811_e1 --data '{"name":"probe"}' 2>&1)
+grep -q "Nothing has been sent" <<<"$out" && ok "preview states nothing was sent"  || bad "no 'nothing sent' line"
+grep -q "SHARED PUBLIC"        <<<"$out" && ok "shared-instance warning shown"     || bad "no shared warning"
+grep -q "$API"                 <<<"$out" && ok "preview names the instance"        || bad "preview omits instance"
+grep -q "curl"                 <<<"$out" && ok "preview prints the command to run" || bad "no curl command printed"
+out=$($PLAN delete NMC811_e1 2>&1)
+grep -q "NOT a yhtest_" <<<"$out" && ok "delete of real data is flagged"   || bad "no real-data warning"
+grep -q "not reversible" <<<"$out" && ok "delete irreversibility flagged"  || bad "no irreversibility warning"
+out=$($PLAN create NMC811_e1 --data '{"name":"x"}' 2>&1)
+grep -q "ALREADY EXISTS" <<<"$out" && ok "create-over-existing is flagged" || bad "no overwrite warning"
+# The item must be untouched by all of the above.
+nm=$(curl --config "$CFG" "$API/get-item-data/NMC811_e1" | jq -r .item_data.name)
+[ "$nm" = "NMC-811 electrode films" ] && ok "previews left the item unchanged" || bad "item changed: $nm"
 fi
 
 echo "== F. portability =="

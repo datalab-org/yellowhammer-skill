@@ -2,11 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(python3 skills/yellowhammer/scripts/dl_env.py:*)",
+      "Bash(python3 skills/yellowhammer/scripts/dl_plan.py:*)",
       "Bash(python3 tests/test_skill.py:*)"
-    ],
-    "ask": [
-      "Bash(python3 skills/yellowhammer/scripts/dl_write.py:*)",
-      "Bash(skills/yellowhammer/scripts/dl_write.py:*)"
     ]
   }
 }

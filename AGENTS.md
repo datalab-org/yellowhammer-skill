@@ -13,7 +13,7 @@ on, it goes inside there.
 | `skills/yellowhammer/reference/` | the actual substance — API facts, traps, recipes |
 | `skills/yellowhammer/assets/compact.jq` | item compaction filter |
 | `skills/yellowhammer/scripts/dl_env.py` | credential resolution only |
-| `skills/yellowhammer/scripts/dl_write.py` | the write interlock |
+| `skills/yellowhammer/scripts/dl_plan.py` | read-only write preview |
 | `tests/` | `test_skill.py` (portability), `smoke.sh` (live) |
 | `docs/` | human-facing; never loaded by an agent |
 
@@ -24,8 +24,10 @@ on, it goes inside there.
    whether or not anyone read the instructions. Everything else is the agent writing
    curl or Python. A wrapper for reads was written once, measured at ~1,960 lines
    against a 22-line hand-written equivalent, and deleted.
-2. **Writes stay in their own program.** That separation is what lets a harness
-   allowlist reads without permitting mutation.
+2. **Never add a script that performs a write.** It would be a write-capable binary that
+   a permission rule aimed at `curl` misses — measured, that is exactly how a deny list
+   was bypassed. `dl_plan.py` previews and prints a command; it must stay read-only, and
+   `tests/smoke.sh` asserts it issues no request with a body.
 3. **`SKILL.md` names no harness-specific tool and contains no absolute path.**
    `tests/test_skill.py` enforces this; run it before committing.
 4. **Frontmatter carries only `name`, `description`, `license`.** Codex rejects
