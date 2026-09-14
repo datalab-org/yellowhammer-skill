@@ -67,6 +67,9 @@ class DlError(Exception):
 # Environment
 # --------------------------------------------------------------------------
 
+_ENV_LOADED: Path | None = None
+
+
 def load_env(explicit: str | None = None) -> Path | None:
     """Populate os.environ from the first .env found.
 
@@ -74,13 +77,29 @@ def load_env(explicit: str | None = None) -> Path | None:
     `FOO=bar cmd` prefix always wins over the file.
     """
     here = Path(__file__).resolve()
-    candidates = [
-        explicit,
-        os.environ.get("DATALAB_ENV_FILE"),
-        Path.cwd() / ".env",
-        here.parent.parent.parent.parent / ".env",  # repo root from skills/yellowhammer/scripts/
-        Path.home() / ".config" / "yellowhammer" / ".env",
-    ]
+    # An explicitly requested env file is authoritative: if it is named but
+    # unreadable we must NOT quietly fall back to another one, or a test that
+    # means "run with no credentials" silently picks up the real .env.
+    # DATALAB_ENV_FILE=none disables file loading entirely.
+    forced = explicit or os.environ.get("DATALAB_ENV_FILE")
+    if forced:
+        if forced.lower() in ("none", "/dev/null", ""):
+            return None
+        path = Path(forced).expanduser()
+        if not path.is_file():
+            raise DlError(
+                f"DATALAB_ENV_FILE points at {path}, which is not a readable file",
+                EXIT_USAGE,
+                "Unset it, point it at a real file, or use DATALAB_ENV_FILE=none "
+                "to run with no .env at all.",
+            )
+        candidates = [path]
+    else:
+        candidates = [
+            Path.cwd() / ".env",
+            here.parent.parent.parent.parent / ".env",  # repo root from skills/yellowhammer/scripts/
+            Path.home() / ".config" / "yellowhammer" / ".env",
+        ]
     for cand in candidates:
         if not cand:
             continue
@@ -107,6 +126,8 @@ def load_env(explicit: str | None = None) -> Path | None:
                 # Strip a trailing comment only when the value was unquoted.
                 val = val.split(" #", 1)[0].rstrip()
             os.environ.setdefault(key, val)
+        global _ENV_LOADED
+        _ENV_LOADED = path
         return path
     return None
 
@@ -161,12 +182,12 @@ def no_key_error(url: str, prefix: str | None) -> DlError:
     tried.append("DATALAB_API_KEY        (env)")
     root = Path(__file__).resolve().parent.parent.parent.parent
     lines = "\n".join(f"    {t:38s} not set" for t in tried)
+    env_state = f"loaded, no key in it" if _ENV_LOADED else "not loaded"
     return DlError(
         "no datalab API key found.",
         EXIT_NOKEY,
         f"  Looked for, in order:\n{lines}\n"
-        f"    {str(root / '.env'):38s} {'found' if (root / '.env').is_file() else 'not found'}\n"
-        f"    {str(Path.home() / '.config/yellowhammer/.env'):38s} not found\n\n"
+        f"    {str(_ENV_LOADED or (root / '.env')):38s} {env_state}\n\n"
         f"  To fix, create {root / '.env'} containing:\n\n"
         f"      DATALAB_API_KEY=your_key_here\n\n"
         f"  Get a key by logging in at the instance UI, then account menu -> 'Get API key'.\n\n"
@@ -475,6 +496,10 @@ def compact_item(raw: dict, level: str = "compact", source_url: str = "") -> dic
     if level == "raw":
         return raw
     data = raw.get("item_data", raw)
+    if level == "summary":
+        rec = summary_record(data)
+        rec["_meta"] = {"level": "summary", "source_url": source_url}
+        return rec
 
     filenames = {
         str(f["immutable_id"]): f["name"]

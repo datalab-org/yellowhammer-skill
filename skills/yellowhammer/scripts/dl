@@ -1,0 +1,4 @@
+#!/bin/sh
+# Self-locating shim so `dl` works from any working directory, and so SKILL.md
+# never has to name an absolute path (install locations differ per harness).
+exec python3 "$(dirname "$0")/dl.py" "$@"
