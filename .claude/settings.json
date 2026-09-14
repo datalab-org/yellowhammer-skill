@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./skills/yellowhammer/scripts/dl:*)",
+      "Bash(python3 ./skills/yellowhammer/scripts/dl.py:*)",
+      "Bash(uv run ./skills/yellowhammer/scripts/dl_plot.py:*)",
+      "Bash(./tests/smoke.sh:*)",
+      "Bash(python3 tests/test_skill.py:*)"
+    ],
+    "ask": [
+      "Bash(./skills/yellowhammer/scripts/dl_write.py:*)",
+      "Bash(python3 ./skills/yellowhammer/scripts/dl_write.py:*)"
+    ]
+  }
+}

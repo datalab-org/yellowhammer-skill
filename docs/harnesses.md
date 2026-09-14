@@ -1,0 +1,76 @@
+# Harness notes
+
+`SKILL.md` stays harness-neutral by design. Anything specific to one agent lives here.
+
+## Claude Code — verified
+
+Installed as a symlink to `~/.claude/skills/yellowhammer`, which keeps one source of
+truth while iterating. Ships `.claude/settings.json` allowlisting reads and marking
+writes `ask`, which is what makes the structural read/write split load-bearing:
+
+```jsonc
+"permissions": {
+  "allow": ["Bash(./skills/yellowhammer/scripts/dl:*)",
+            "Bash(uv run ./skills/yellowhammer/scripts/dl_plot.py:*)"],
+  "ask":   ["Bash(./skills/yellowhammer/scripts/dl_write.py:*)"]
+}
+```
+
+Because `dl.py` contains no POST code path, a read allowlist cannot be widened into a
+write by argument juggling.
+
+## Codex CLI — installs and validates, not yet exercised
+
+Installed as a **copy** to `~/.codex/skills/yellowhammer`. Codex's skill discovery
+enumerates directories and does not document whether a symlinked directory is followed,
+so copying is the safe default. Re-run `./install.sh status` after editing, or
+`./install.sh install` to refresh.
+
+Codex ships its own validator, and this skill passes it:
+
+```sh
+python3 ~/.codex/skills/.system/skill-creator/scripts/quick_validate.py \
+        ~/.codex/skills/yellowhammer
+# -> Skill is valid!
+```
+
+That validator is the strictest of the three harnesses — it rejects any frontmatter key
+outside `{name, description, license, allowed-tools, metadata}`, angle brackets in the
+description, and `[TODO:]` markers anywhere. Passing it is why one `SKILL.md` can serve
+all three.
+
+**Network is blocked by default.** In `workspace-write` mode every datalab call will
+fail until you set, in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+This is the reason `dl whoami` exists as a preflight: it turns that into a named,
+documented failure rather than a confusing timeout.
+
+Codex also reads a per-skill `agents/openai.yaml` for display metadata, which the other
+harnesses ignore.
+
+### To flip the symlink default
+
+Two minutes of empirical work would settle it:
+
+```sh
+rm -rf ~/.codex/skills/yellowhammer
+ln -s "$PWD/skills/yellowhammer" ~/.codex/skills/yellowhammer
+codex exec --skip-git-repo-check "List the names of every skill available to you."
+```
+
+If `yellowhammer` appears, change the default in `install.sh` and record the CLI version
+here — this is version-dependent behaviour.
+
+## Pi — written to spec, untested
+
+Pi reads `~/.pi/agent/skills/`, `~/.agents/skills/`, `.pi/skills/` and `.agents/skills/`,
+discovering directories containing `SKILL.md` recursively, and ignores unknown
+frontmatter keys. `install.sh` targets `~/.pi/agent/skills/yellowhammer` only — Pi also
+reads `~/.agents/skills/`, and installing to both would offer the same skill twice.
+
+Nothing here has been run against Pi. The README says so rather than claiming support.
