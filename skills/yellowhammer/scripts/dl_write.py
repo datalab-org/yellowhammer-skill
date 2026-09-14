@@ -95,7 +95,7 @@ def cmd_delete(client, args):
         )
     if not args.confirm:
         summary = {k: existing.get(k) for k in ("item_id", "type", "name", "chemform", "date")}
-        print(render_plan(client, "DELETE", args.item_id, summary, current=None,
+        print(render_plan(client, "DELETE", args.item_id, summary, current=None, exists=True,
                           extra=["! Deletion is not reversible through this API."]))
         return
     check_instance_allows_writes(client)

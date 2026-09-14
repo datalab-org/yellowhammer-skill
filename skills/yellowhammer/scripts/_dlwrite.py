@@ -73,7 +73,8 @@ def fmt(value, width: int = 90) -> str:
 
 
 def render_plan(client: Client, action: str, item_id: str, payload: dict,
-                current: dict | None = None, extra: list[str] | None = None) -> str:
+                current: dict | None = None, extra: list[str] | None = None,
+                exists: bool | None = None) -> str:
     """The dry-run preview. This is what the human actually approves, so it
     names the instance first -- the most expensive mistake is writing to
     production while believing you are on demo."""
@@ -90,14 +91,18 @@ def render_plan(client: Client, action: str, item_id: str, payload: dict,
         f"  action   : {action}",
         f"  item_id  : {item_id}",
     ]
+    # `exists` is tracked separately from `current`: a delete preview has a
+    # real existing item but renders it as a field list, not a diff.
+    if exists is None:
+        exists = current is not None
     if current is None:
-        lines.append(f"  exists?  : no")
+        lines.append(f"  exists?  : {'yes' if exists else 'no'}")
         lines.append("")
-        lines.append(f"  payload ({len(payload)} fields):")
+        lines.append(f"  {'item' if exists else 'payload'} ({len(payload)} fields):")
         for key in sorted(payload):
             lines.append(f"  + {key:24s} {fmt(payload[key])}")
     else:
-        lines.append(f"  exists?  : yes")
+        lines.append("  exists?  : yes")
         lines.append("")
         lines.append("  changes:")
         changed = 0
