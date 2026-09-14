@@ -81,7 +81,8 @@ def main() -> int:
                     help="scale each series to max 1, for comparing shapes")
     ap.add_argument("--offset", default="0",
                     help="vertical offset between series; 'auto' staggers them")
-    ap.add_argument("--emit-manifest", action="store_true", default=True)
+    ap.add_argument("--no-manifest", action="store_true",
+                    help="skip the companion .manifest.json")
     args = ap.parse_args()
 
     labels = args.label or []
@@ -100,17 +101,24 @@ def main() -> int:
             "y_range": [float(y.min()), float(y.max())],
         })
 
+    # Normalise first, then compute the offset from what will actually be drawn.
+    # Deriving the step from pre-normalisation spans and then applying a
+    # different factor meant an explicit --offset was silently rescaled, and the
+    # manifest recorded a value that was never used.
+    drawn = []
+    for label, x, y in series:
+        vals = y / y.max() if (args.normalise and y.max()) else y
+        drawn.append((label, x, vals))
+
     if args.offset == "auto":
-        spans = [float(np.ptp(y)) for _, _, y in series]
-        step = max(spans) * 0.35 if spans else 0.0
+        spans = [float(np.ptp(v)) for _, _, v in drawn]
+        step = (max(spans) * 0.35) if spans else 0.0
     else:
         step = float(args.offset)
 
     fig, ax = plt.subplots(figsize=(9, 5.5), dpi=140)
-    for i, (label, x, y) in enumerate(series):
-        vals = y / y.max() if args.normalise and y.max() else y
-        ax.plot(x, vals + i * (1.0 if args.normalise and args.offset == "auto" else step) * (0.35 if args.normalise else 1.0),
-                lw=0.8, label=label)
+    for i, (label, x, vals) in enumerate(drawn):
+        ax.plot(x, vals + i * step, lw=0.8, label=label)
     ax.set_title(args.title or f"{len(series)} series")
     ax.set_xlabel(args.xlabel)
     ax.set_ylabel(args.ylabel + (" (offset)" if step else ""))
@@ -121,13 +129,15 @@ def main() -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out)
 
-    meta_path = args.out.with_suffix(".manifest.json")
-    meta = {"output": str(args.out), "n_series": len(series),
-            "labels": [s[0] for s in series], "series": manifest,
-            "normalised": args.normalise, "offset": step}
-    meta_path.write_text(json.dumps(meta, indent=2))
     print(f"{args.out}  ({len(series)} series)")
-    print(f"{meta_path}")
+    if not args.no_manifest:
+        meta_path = args.out.with_suffix(".manifest.json")
+        meta_path.write_text(json.dumps({
+            "output": str(args.out), "n_series": len(series),
+            "labels": [s[0] for s in series], "series": manifest,
+            "normalised": args.normalise, "offset_applied": step,
+        }, indent=2))
+        print(f"{meta_path}")
     return 0
 
 

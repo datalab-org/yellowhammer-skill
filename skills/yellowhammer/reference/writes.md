@@ -69,9 +69,18 @@ plan you show the user.
 
 Name them `yhtest_<date>_<suffix>` with a `[yh-test]` title prefix and a description
 saying they are automated test data. This makes them identifiable in a shared instance
-and is what `delete` requires by default. Sweep them up with:
+and is what `delete` requires by default.
+
+To clean up, **list first, show the list, then delete one at a time**:
 
 ```
-scripts/dl ls samples | jq -r 'select(.item_id|startswith("yhtest_")) | .item_id' \
-  | xargs -n1 -I{} scripts/dl_write.py delete {} --confirm
+scripts/dl ls samples | jq -r 'select(.item_id|startswith("yhtest_")) | .item_id'
 ```
+
+Show that list to the user and get approval for it. Then delete each id
+individually — one `--confirm` per item.
+
+Do **not** pipe that list into `xargs ... --confirm`. SKILL.md forbids looping
+`--confirm` for a reason: a single approval would then cover an unbounded number of
+deletions, and if the filter or the listing is wider than you expected, the blast
+radius is the whole instance.

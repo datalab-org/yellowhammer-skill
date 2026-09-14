@@ -60,7 +60,12 @@ do_status() {
   targets | while IFS="$(printf '\t')" read -r harness dest kind; do
     if [ ! -e "$dest" ]; then printf '  %-7s not installed\n' "$harness"; continue; fi
     if [ -L "$dest" ]; then printf '  %-7s symlink -> %s\n' "$harness" "$(readlink "$dest")"; continue; fi
-    if cmp -s "$SRC/SKILL.md" "$dest/SKILL.md"; then
+    # Compare every tracked file, not just SKILL.md: editing dl.py or
+    # _dlcore.py left copy-mode installs running stale code while reporting
+    # themselves up to date, which is the exact failure this command exists
+    # to catch.
+    if diff -qr -x '.installed-from' -x '__pycache__' -x '.datalab' \
+            "$SRC" "$dest" >/dev/null 2>&1; then
       printf '  %-7s copy, up to date\n' "$harness"
     else
       printf '  %-7s copy, STALE - run ./install.sh install\n' "$harness"

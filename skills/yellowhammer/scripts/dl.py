@@ -90,10 +90,16 @@ def do_sync(client: Client, deep: bool = False, full: bool = False) -> dict:
         graph["edges"] = [e for e in graph["edges"]
                           if e.get("source") in node_ids and e.get("target") in node_ids]
     except DlError as exc:
-        warn(f"/item-graph unavailable ({exc}); `dl graph` will fall back to "
-             "relationship reconstruction, which misses is_part_of edges")
-    p["graph"].write_text(json.dumps(graph))
+        # Do NOT persist an empty graph: load_graph only re-syncs when the file
+        # is missing, so caching {} would disable `dl graph` for the whole TTL
+        # and blame the user's item id for a transient server error.
+        warn(f"/item-graph unavailable ({exc}); `dl graph` will reconstruct "
+             "edges from item relationships instead (slower, one request per item)")
+        graph = None
+    if graph is not None:
+        p["graph"].write_text(json.dumps(graph))
 
+    graph = graph or {"nodes": [], "edges": []}
     meta = {
         "url": client.url, "prefix": client.prefix,
         "server_version": client.info().get("server_version"),
@@ -106,8 +112,14 @@ def do_sync(client: Client, deep: bool = False, full: bool = False) -> dict:
     if deep:
         p["items"].mkdir(parents=True, exist_ok=True)
         fetched = 0
+        by_id = {r["item_id"]: r for r in records if r.get("item_id")}
         for rec in records:
-            if fetch_item(client, rec["item_id"], use_cache=True) is not None:
+            iid = rec.get("item_id")
+            if not iid:
+                continue
+            # Pass the index record, or the cached blob is written with no
+            # last_modified stamp and every later `dl get` refetches it.
+            if fetch_item(client, iid, use_cache=True, index=by_id.get(iid)) is not None:
                 fetched += 1
         meta["deep_fetched"] = fetched
         p["meta"].write_text(json.dumps(meta, indent=2))
@@ -137,7 +149,11 @@ def load_graph(client: Client, max_age: int) -> dict:
     p = paths(client.url)["graph"]
     if not p.is_file() or index_age(client.url) > max_age:
         do_sync(client)
-    return json.loads(p.read_text()) if p.is_file() else {"nodes": [], "edges": []}
+    if p.is_file():
+        graph = json.loads(p.read_text())
+        if graph.get("nodes"):
+            return graph
+    return {"nodes": [], "edges": []}
 
 
 def fetch_item(client: Client, item_id: str, use_cache: bool = True,
@@ -150,10 +166,14 @@ def fetch_item(client: Client, item_id: str, use_cache: bool = True,
     """
     p = paths(client.url)
     cache = p["items"] / f"{item_id}.json"
-    if use_cache and cache.is_file() and index is not None:
+    stamp = index.get("last_modified") if index else None
+    if use_cache and cache.is_file() and stamp:
         try:
             blob = json.loads(cache.read_text())
-            if blob.get("_cached_last_modified") == index.get("last_modified"):
+            # Require a real stamp on both sides. Comparing a missing value to a
+            # missing value is True, which pinned an item in cache permanently --
+            # an edit made in the datalab UI would never show up again.
+            if blob.get("_cached_last_modified") == stamp:
                 return blob
         except (json.JSONDecodeError, OSError):
             pass
@@ -163,24 +183,72 @@ def fetch_item(client: Client, item_id: str, use_cache: bool = True,
         if exc.code == EXIT_NOTFOUND:
             return None
         raise
-    if index is not None:
-        raw["_cached_last_modified"] = index.get("last_modified")
+    if stamp:
+        raw["_cached_last_modified"] = stamp
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(raw, default=str))
     return raw
 
 
-# --------------------------------------------------------------------------
-# Graph traversal
-#
-# This is the load-bearing read verb. /item-graph is the ONLY complete source
-# of relationship edges: an item's own parent_items/child_items reflect only
-# synthesis_constituents-derived links, so a cell's is_part_of edge to its
-# electrode is invisible there. Verified on the demo instance --
-# NMC811_e1_c2 reports empty parent_items yet the graph carries
-# NMC811_e1 -> NMC811_e1_c2. A traversal built on parent_items would silently
-# return one item where three exist.
-# --------------------------------------------------------------------------
+def reconstruct_graph(client: Client, max_age: int) -> dict:
+    """Fallback when /item-graph is unavailable.
+
+    Relationship edges are recorded on the CHILD item, not the parent: a
+    starting material lists nothing, while the sample made from it carries the
+    link. So this cannot walk outward from a root -- it has to sweep every
+    indexed item and collect their relationships, then assemble the graph.
+
+    That means one request per item (cached ones are free), which is why this is
+    a fallback and /item-graph is the normal path.
+    """
+    records = ensure_index(client, max_age)
+    warn(f"reconstructing graph from {len(records)} items; this is slower than /item-graph")
+    nodes: dict[str, dict] = {}
+    edges: list[dict] = []
+    by_id = {r["item_id"]: r for r in records if r.get("item_id")}
+    for rec in records:
+        iid = rec.get("item_id")
+        if not iid:
+            continue
+        # Overwrite, don't setdefault: a placeholder with type=None may already
+        # have been created by an earlier item referencing this one, and a
+        # typeless node is silently dropped by the --types filter.
+        nodes[iid] = {"id": iid, "type": rec.get("type"), "name": rec.get("name")}
+        raw = fetch_item(client, iid, use_cache=True, index=by_id.get(iid))
+        if raw is None:
+            continue
+        data = raw.get("item_data", raw)
+        for rel in (data.get("relationships") or []):
+            other = rel.get("item_id")
+            if not other:
+                continue
+            nodes.setdefault(other, {"id": other, "type": None, "name": None})
+            # Edges are stored on the child and point at the parent, whereas
+            # /item-graph orients them parent -> child. Invert to match, so
+            # `--dir down` means the same thing on both paths.
+            edges.append({"source": other, "target": iid})
+        # relationships alone is not enough: the "made from" edge lives in
+        # synthesis_constituents (and the electrode fields on a cell), which is
+        # how a starting material connects to the sample made from it. Without
+        # these the reconstruction finds the cells but not the electrode.
+        for field in ("synthesis_constituents", "positive_electrode",
+                      "negative_electrode", "electrolyte"):
+            for con in (data.get(field) or []):
+                ref = (con or {}).get("item")
+                other = ref.get("item_id") if isinstance(ref, dict) else None
+                if not other:
+                    continue
+                nodes.setdefault(other, {"id": other, "type": None, "name": None})
+                edges.append({"source": other, "target": iid})
+    # Drop duplicate edges from an item appearing in several fields.
+    seen_edges, deduped = set(), []
+    for e in edges:
+        key = (e["source"], e["target"])
+        if key not in seen_edges:
+            seen_edges.add(key)
+            deduped.append(e)
+    return {"nodes": list(nodes.values()), "edges": deduped}
+
 
 def traverse(graph: dict, root: str, direction: str = "down", depth: int = 3,
              types: set[str] | None = None) -> tuple[list[dict], dict]:
@@ -301,8 +369,11 @@ def cmd_ls(client, args):
         if not endpoint:
             raise DlError(f"unknown item type {tname!r}; known: {', '.join(sorted(TYPE_ENDPOINTS))}")
         for item in unwrap_list(client.get(endpoint)):
-            iid = item.get("item_id")
-            if iid in seen:
+            # Collections are keyed by collection_id, not item_id. Keying the
+            # dedupe on item_id alone made every collection record collide on
+            # None, so all but the first were silently dropped.
+            iid = item.get("item_id") or item.get("collection_id")
+            if not iid or iid in seen:
                 continue
             seen.add(iid)
             rec = summary_record(item)
@@ -340,6 +411,9 @@ def cmd_get(client, args):
 
 def cmd_graph(client, args):
     graph = load_graph(client, args.max_age)
+    if not graph.get("nodes"):
+        warn("no cached item graph; reconstructing from relationships")
+        graph = reconstruct_graph(client, args.max_age)
     types = set(args.types) if args.types else None
     hits, nodes = traverse(graph, args.item_id, args.direction, args.depth, types)
     if args.format == "ids":
@@ -464,7 +538,7 @@ def cmd_files(client, args):
         if dest.is_file() and not args.overwrite:
             print(f"{dest}  (exists, skipped; use --overwrite)")
             continue
-        n = client.download(f"/files/{f['file_id']}/{f['name']}", dest)
+        n = client.download(client.quote_path("files", f["file_id"], f["name"]), dest)
         digest = hashlib.sha256(dest.read_bytes()).hexdigest()[:8]
         print(f"{dest}  {n}  {digest}")
     if not found:
@@ -506,7 +580,12 @@ def cmd_sync(client, args):
 
 
 def cmd_raw(client, args):
-    params = dict(p.split("=", 1) for p in (args.param or []))
+    params = {}
+    for item in args.param or []:
+        if "=" not in item:
+            raise DlError(f"--param expects key=value, got {item!r}", EXIT_USAGE)
+        key, _, val = item.partition("=")
+        params[key] = val
     payload = client.get(args.path if args.path.startswith("/") else "/" + args.path, params)
     dest = paths(client.url)["out"] / ("raw" + args.path.replace("/", "_") + ".json")
     emit(dumps_json(payload), dest, args.out, args.force_stdout)

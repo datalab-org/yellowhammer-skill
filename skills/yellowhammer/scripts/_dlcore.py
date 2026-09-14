@@ -27,6 +27,7 @@ import socket
 import sys
 import time
 import urllib.error
+from datetime import datetime, timezone
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -163,6 +164,26 @@ def install_timeout(seconds: int) -> None:
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
+
+def _retry_after(value: str | None, fallback: float) -> float:
+    """Parse Retry-After, which RFC 9110 allows to be delta-seconds OR an
+    HTTP-date. Treating it as a float unconditionally turned a retryable
+    throttle into an uncaught ValueError."""
+    if not value:
+        return fallback
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        target = parsedate_to_datetime(value)
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=timezone.utc)
+        return max(0.0, (target - datetime.now(timezone.utc)).total_seconds())
+    except Exception:
+        return fallback
+
 
 class _Redirect(urllib.request.HTTPRedirectHandler):
     """Python 3.10's urllib does not follow 308. datalab's collection
@@ -317,7 +338,7 @@ class Client:
                 self._trace(path, exc.code, time.time() - started)
                 # Retry only what is plausibly transient.
                 if exc.code in (429, 502, 503, 504) and attempt < 2:
-                    wait = float(exc.headers.get("Retry-After") or delay)
+                    wait = _retry_after(exc.headers.get("Retry-After"), delay)
                     warn(f"{exc.code} on {path}; retrying in {wait:.0f}s")
                     time.sleep(min(wait, self.timeout))
                     delay *= 2
@@ -393,6 +414,15 @@ class Client:
 
     def get(self, path: str, params: dict | None = None):
         return self._json(path, params)
+
+    @staticmethod
+    def quote_path(*segments: str) -> str:
+        """Build a URL path from raw segments.
+
+        Server-supplied filenames routinely contain spaces, and '#' silently
+        truncates a URL -- 'scan#1.dat' would request '/files/ID/scan' and 404.
+        """
+        return "/" + "/".join(urllib.parse.quote(str(s), safe="") for s in segments)
 
     def download(self, path: str, dest: Path) -> int:
         """Stream a file to disk. Writes to .part and renames on success so an
@@ -615,7 +645,7 @@ def compact_item(raw: dict, level: str = "compact", source_url: str = "") -> dic
 
 
 _SUMMARY_KEYS = (
-    "item_id", "type", "name", "chemform", "date", "refcode", "barcode",
+    "item_id", "collection_id", "type", "name", "chemform", "date", "refcode", "barcode",
     "supplier", "location", "chemical_purity", "cell_format",
     "characteristic_chemical_formula", "last_modified",
 )
@@ -738,7 +768,7 @@ TYPE_ENDPOINTS = {
     "starting_materials": "/starting-materials/",
     "starting-materials": "/starting-materials/",
     "equipment": "/equipment/",
-    "collections": "/collections/",
+    "collections": "/collections",  # note: no trailing slash, unlike the others
 }
 DEFAULT_TYPES = ("samples", "starting_materials", "equipment")
 

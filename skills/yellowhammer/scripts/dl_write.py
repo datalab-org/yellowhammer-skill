@@ -75,10 +75,18 @@ def cmd_update(client, args):
         print(render_plan(client, "UPDATE", args.item_id, payload, current=existing))
         return
     check_instance_allows_writes(client)
-    # Default is merge: /save-item/ sets the keys you send, and replacing
-    # wholesale would silently drop fields the caller never knew about.
-    body = payload if args.replace else {**existing, **payload}
-    client.post("/save-item/", {"item_id": args.item_id, "data": body})
+    # Send EXACTLY what the plan showed, and nothing else.
+    #
+    # /save-item/ merges server-side -- verified by sending only {"name": ...}
+    # and observing chemform, description and synthesis_description survive
+    # untouched. So echoing the whole fetched item back would be worse than
+    # useless: it replays server-managed state (immutable_id, revision,
+    # last_modified, relationships, the entire blocks_obj) that was read before
+    # the user approved anything, which is a lost update waiting to happen if a
+    # block regenerates or another client writes in between. It would also mean
+    # the bytes sent differ from the diff the human approved, which defeats the
+    # entire point of the preview.
+    client.post("/save-item/", {"item_id": args.item_id, "data": payload})
     print(json.dumps({"updated": args.item_id, "fields": sorted(payload)}, indent=2))
 
 
@@ -124,8 +132,8 @@ def build_parser():
     p = sub.add_parser("update", parents=[common], help="update an existing item")
     p.add_argument("item_id")
     p.add_argument("--data", required=True, help="@file.json, - for stdin, or inline JSON")
-    p.add_argument("--replace", action="store_true",
-                   help="send only these fields instead of merging into the item")
+    # No --replace flag: /save-item/ always merges server-side, so "send only
+    # these fields" is the only behaviour there is, and it is now the default.
 
     p = sub.add_parser("delete", parents=[common], help=f"delete an item ({TEST_PREFIX}* only by default)")
     p.add_argument("item_id")

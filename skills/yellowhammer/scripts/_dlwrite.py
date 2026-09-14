@@ -20,7 +20,32 @@ SHARED_PREFIXES = {"demo", "public"}
 TEST_PREFIX = "yhtest_"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse to follow redirects on a write.
+
+    urllib turns a 301 into a GET and drops the body. Since the read path maps
+    308 onto 301 (Python 3.10 cannot follow 308 otherwise), a redirected POST
+    would silently become a GET: the body is discarded, the server returns 200
+    from the redirected read, and post() would report success having written
+    nothing. Fail loudly instead.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise DlError(
+            f"refusing to follow a {code} redirect on a write "
+            f"({req.get_method()} {req.full_url} -> {newurl}).",
+            EXIT_REFUSED,
+            "Following it would drop the request body and silently write nothing.\n"
+            "Use the redirect target URL directly.",
+        )
+
+
 class WriteClient(Client):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Deliberately NOT the inherited opener, which maps 308 onto 301.
+        self._write_opener = urllib.request.build_opener(_NoRedirect)
+
     def post(self, path: str, payload: dict, expected: int = 200) -> dict:
         body = json.dumps(payload).encode()
         req = urllib.request.Request(
@@ -33,7 +58,7 @@ class WriteClient(Client):
         )
         self.n_requests += 1
         try:
-            with self._opener.open(req, timeout=self.timeout) as resp:
+            with self._write_opener.open(req, timeout=self.timeout) as resp:
                 raw = resp.read()
                 if resp.status not in (expected, 200, 201):
                     raise DlError(f"unexpected status {resp.status} from {path}")

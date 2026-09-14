@@ -77,6 +77,13 @@ check "ext-class xrd skips .jpg"  "! $DL files ls NMC811_e1 --ext-class xrd | gr
 
 if [ "${1:-}" != "--read-only" ]; then
 echo "== G. write guards (nothing is sent) =="
+# Strip DATALAB_WRITE_OK for this whole section. Without it, a user who set the
+# variable (reference/writes.md tells them to, and load_env reads it from .env)
+# would have the --confirm probe below actually create an item on the live
+# instance. smoke.sh is allowlisted in .claude/settings.json while dl_write.py
+# sits behind `ask`, so that would also be a route to an unprompted mutation --
+# exactly the read/write split this repo is built around.
+DW="env -u DATALAB_WRITE_OK $DW"
 out=$($DW create yhtest_smoke_guard --data '{"name":"[yh-test] guard"}' 2>&1)
 grep -q "DRY RUN" <<<"$out" && ok "dry run is the default" || bad "no DRY RUN banner"
 grep -q "SHARED PUBLIC" <<<"$out" && ok "shared-instance warning shown" || bad "no shared-instance warning"
@@ -88,6 +95,29 @@ rc=$?; [ "$rc" -eq 7 ] && ok "delete refuses a non-test item (exit 7)" || bad "d
 $DW create NMC811_e1 --data '{"name":"x"}' >/dev/null 2>&1
 rc=$?; [ "$rc" -eq 7 ] && ok "create refuses to overwrite (exit 7)" || bad "overwrite guard: exit $rc, wanted 7"
 fi
+
+echo "== R. regressions (issues found in review) =="
+check "ls collections does not crash"  "$DL ls collections"
+$DL raw /info --param novalue >/dev/null 2>&1
+rc=$?; [ "$rc" -eq 1 ] && ok "raw --param without = exits 1, no traceback" || bad "raw --param: exit $rc, wanted 1"
+check "filenames are URL-quoted"       "grep -q 'quote_path' skills/yellowhammer/scripts/dl.py"
+check "update sends only the payload"  "! grep -q '{\*\*existing, \*\*payload}' skills/yellowhammer/scripts/dl_write.py"
+check "writes use a redirect-free opener" "grep -q '_write_opener' skills/yellowhammer/scripts/_dlwrite.py"
+check "empty graph is never cached"    "grep -q 'if graph is not None' skills/yellowhammer/scripts/dl.py"
+check "graph fallback exists"          "grep -q 'def reconstruct_graph' skills/yellowhammer/scripts/dl.py"
+check "reference does not loop --confirm" "! grep -qE '^\s*scripts/dl ls.*xargs.*--confirm' skills/yellowhammer/reference/writes.md"
+# The graph fallback must reach the same descendants as /item-graph, or a
+# degraded run silently answers a different question.
+got=$(python3 -c "
+import sys; sys.path.insert(0,'skills/yellowhammer/scripts')
+import _dlcore as c, dl
+c.load_env(); cl=c.Client()
+g=dl.reconstruct_graph(cl,900)
+h,_=dl.traverse(g,'AN000811','down',3,{'samples','cells'})
+print(' '.join(sorted(x['id'] for x in h)))
+" 2>/dev/null)
+[ "$got" = "NMC811_e1 NMC811_e1_c2 NMC811_e1_c3" ] \
+  && ok "graph fallback matches /item-graph" || bad "fallback gave: '$got'"
 
 echo "== H. skill portability =="
 python3 tests/test_skill.py >/dev/null 2>&1 && ok "SKILL.md passes the harness intersection" || bad "SKILL.md contract"
