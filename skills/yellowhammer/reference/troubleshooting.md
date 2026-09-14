@@ -1,21 +1,11 @@
 # Troubleshooting
 
-`dl` uses distinct exit codes so you can branch without parsing prose.
+Most failures are plain HTTP status codes, since you are calling the API directly.
+`dl_write.py` exits **7** when a guard refuses.
 
-| Exit | Meaning |
-|---|---|
-| 0 | success |
-| 1 | usage error |
-| 2 | no API key found |
-| 3 | item or endpoint not found (404) |
-| 4 | not authorised (401/403) |
-| 5 | network failure or timeout |
-| 6 | server error (5xx) |
-| 7 | write refused by a guard |
+## 401 with an apparently correct key
 
-## Exit 2 — no API key
-
-The error names the exact file to create. Key resolution order is
+`dl_env.py` reports which variable it used. Key resolution order is
 **prefixed variable first**, mirroring datalab's own behaviour:
 
 1. `<PREFIX>_DATALAB_API_KEY` — e.g. `DEMO_DATALAB_API_KEY` on the demo instance,
@@ -24,20 +14,23 @@ The error names the exact file to create. Key resolution order is
 3. a `.env` file: `$DATALAB_ENV_FILE`, then `./.env`, then the repo root, then
    `~/.config/yellowhammer/.env`
 
+**`.env` values are often quoted.** A naive `cut -d= -f2-` leaves the quotes attached
+and the server returns 401 as if the key were wrong. `dl_env.py` strips them.
+
 A stale prefixed variable silently beating a correct `DATALAB_API_KEY` is a real
-footgun. `dl whoami` reports which variable won under `key_source`.
+footgun. `python3 scripts/dl_env.py` reports the URL and a key fingerprint.
 
 Never pass the key on a command line — it would be recorded in shell history and in
 the agent transcript. `DATALAB_ENV_FILE=none` disables file loading, for tests that
 must run with no credentials.
 
-## Exit 4 — key rejected
+## 401/403 on a specific item
 
 Either the key is wrong, or the item belongs to another user. datalab scopes items to
 their creator; an admin key can read across users via the client's
 `elevate_permissions`, which `dl` does not expose.
 
-## Exit 5 — cannot reach the instance
+## Cannot reach the instance
 
 Check the URL first: `curl -sS --max-time 10 https://demo-api.datalab-org.io/info`.
 
@@ -68,14 +61,14 @@ datalab's collection endpoints 308-redirect (`/samples` to `/samples/`), and Pyt
 3.10's `urllib` does not follow 308. `dl` installs a handler for this; direct `urllib`
 code needs the trailing slash, and `curl` needs `-L`.
 
-## The plot is empty or dl_plot errors
+## A data file will not parse
 
-`dl_plot` reads columnar ASCII. Binary instrument formats (`.xrdml`, `.brml`, `.rasx`)
-cannot be parsed locally — see `blocks.md`. If the file is ASCII but the columns
-differ, pass `--x-col` / `--y-col`.
+Binary instrument formats (`.xrdml`, `.brml`, `.rasx`, `.mpr`) cannot be parsed
+locally — see `blocks.md`. If it is ASCII, look at the first few lines before
+assuming a column order; `np.loadtxt` will tell you if it is ragged.
 
 ## Stale data
 
-The index has a 15-minute TTL; per-item caches are validated against it by
-`last_modified`, so one `dl sync` revalidates everything. Force a refetch with
-`--no-cache`, or `dl sync --full` to discard cached items entirely.
+You are calling the API directly, so there is no cache to invalidate. If you saved
+items to files earlier in the session, refetch rather than trusting them — another
+user of a shared instance may have changed them.

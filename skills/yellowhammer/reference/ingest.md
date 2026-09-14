@@ -24,13 +24,21 @@ unclear units, and unreadable reagent names are all worth one question.
 
 ## 3. Resolve reagents to real items
 
+```sh
+curl --config "$CFG" "$API/search-items?query=Na2CO3&types=starting_materials" \
+  | jq -c '.items[] | {item_id, name, chemform, barcode}'
 ```
-scripts/dl find --name 'Na2CO3'
-scripts/dl find --chemform 'Co3O4'
+
+Or search the full starting-materials listing locally, which is one request and lets
+you match on formula as well as name:
+
+```sh
+curl --config "$CFG" "$API/starting-materials/" \
+  | jq -c '.items[] | select(.chemform // "" | test("Co3O4"; "i")) | {item_id, name, chemform}'
 ```
 
 Use the returned `item_id`s in `synthesis_constituents` so the new sample joins the
-relationship graph and shows up in `dl graph`. Free-text reagent names do not link.
+relationship graph and shows up in `/item-graph`. Free-text reagent names do not link.
 If a reagent genuinely is not in the instance, say so rather than inventing an id.
 
 ## 4. Choose an item_id

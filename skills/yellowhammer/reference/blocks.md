@@ -3,11 +3,12 @@
 A block renders one kind of instrument data attached to an item. The registry is
 **live-queryable**, so fetch it rather than trusting any list in a document:
 
-```
-scripts/dl info | jq '.block_types'
+```sh
+curl --config "$CFG" "$API/info/blocks" \
+  | jq -r '.data[] | "\(.id)\t\(.attributes.accepted_file_extensions // [] | join(" "))"'
 ```
 
-`dl` caches it for an hour. The table below was generated from the demo instance and
+The table below was generated from the demo instance and
 is here for orientation only — the live registry is authoritative.
 
 | blocktype | name | accepted extensions |
@@ -35,22 +36,28 @@ is here for orientation only — the live registry is authoritative.
 
 ## Selecting the right files
 
-`dl files ls|get --ext-class BLOCKTYPE` selects the files a given block type can parse.
-It is a **union** of two signals, because neither works alone:
+Filter before you download. Two signals, and neither is sufficient alone:
 
-- accepted extensions over-match — `.dat` and `.raw` are claimed by several block types
-- block file references under-match — a block's `file_id` is frequently `null` even
-  when the item carries a parseable file
+- **accepted extensions** over-match — `.dat` and `.raw` are claimed by several types
+- **block file references** under-match — a block's `file_id` is often `null` even when
+  the item carries a parseable file
 
-So `--ext-class xrd` on the demo's `NMC811_e1` returns exactly the one
+Take the union. On the demo's `NMC811_e1` that picks exactly the one
 `112136-mythen_summed.dat` and skips the 1.4 MB `slurry.jpg` on the same item.
+
+```sh
+EXTS=$(curl --config "$CFG" "$API/info/blocks" \
+  | jq -r '.data[] | select(.id=="xrd") | .attributes.accepted_file_extensions[]')
+curl --config "$CFG" "$API/get-item-data/$ID" \
+  | jq -r --args '.item_data.files[]? | select(.name | endswith($ARGS.positional[])) | .name' $EXTS
+```
 
 ## Local parsing vs datalab's parser
 
-**Prefer local parsing.** `dl files get` then `dl_plot.py` gives you the numbers, costs
-no server work, and is a pure read.
+**Prefer local parsing.** Downloading the file and reading it yourself gives you the
+numbers, costs no server work, and is a pure read.
 
-`dl_plot.py` handles columnar ASCII: `.dat`, `.xy`, `.xye`, `.csv`, and anything else
+You can parse columnar ASCII directly: `.dat`, `.xy`, `.xye`, `.csv`, and anything else
 whose numeric rows can be read by skipping non-numeric lines. Pass `--x-col`/`--y-col`
 when the layout is unusual.
 
@@ -63,9 +70,9 @@ the only option, which means creating or regenerating a block.
 `POST /update-block` calls `_save_block_to_db()` — it persists to the database and
 returns the generated plot payload, which can be megabytes of bokeh JSON. So:
 
-- `dl blocks ls ITEM_ID` — inventory only, no regeneration, safe
-- regenerating or creating a block — goes through the write ritual in `writes.md`
+- listing `blocks_obj` from `/get-item-data` — inventory only, safe
+- creating or regenerating a block — goes through the write ritual in `writes.md`
 
 If you do read generated output, extract the `ColumnDataSource` arrays from the bokeh
-document and write those to a CSV for `dl_plot.py`. Never let the whole document into
+document and write those to a CSV and plot from that. Never let the whole document into
 the conversation.

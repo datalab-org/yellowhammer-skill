@@ -1,95 +1,119 @@
 # Recipes
 
-Worked solutions. Each is a real command sequence, with the measured cost.
+Worked solutions. Assumes:
+
+```
+CFG=$(python3 scripts/dl_env.py --curl-config)
+API=$(python3 scripts/dl_env.py --url)
+```
+
+Delete `$CFG` when you are done.
 
 ## Plot the data for everything made from a starting material
 
-The canonical yellowhammer task. On the demo instance, barcode `AN000811` (NMC-811)
-leads to one electrode sample and two coin cells.
+The canonical yellowhammer task, start to finish. On the demo instance barcode
+`AN000811` (NMC-811) leads to one electrode sample and two coin cells.
 
-```
-scripts/dl sync
-scripts/dl find --barcode AN000811                      # -> AN000811
-scripts/dl graph AN000811 --dir down --depth 3 --format tree
-```
-```
-AN000811  starting_materials  NMC-811
-`- NMC811_e1  samples  NMC-811 electrode films
-   |- NMC811_e1_c2  cells  NMC811 coin cell
-   `- NMC811_e1_c3  cells  NMC811 coin cell
-```
-```
-scripts/dl graph AN000811 --dir down --depth 3 --types samples cells --format ids \
-  | scripts/dl files get --ext-class xrd --dest .datalab/files
-uv run scripts/dl_plot.py .datalab/files/*/*.dat -o .datalab/out/xrd.png \
-  --title "XRD from AN000811" --xlabel "2theta / degrees" --ylabel Intensity \
-  --offset auto --xlim 2 20
+```sh
+curl --config "$CFG" "$API/item-graph"            -o graph.json
+curl --config "$CFG" "$API/starting-materials/"   -o sm.json
+
+ID=$(jq -r '.items[] | select(.barcode=="AN000811").item_id' sm.json)
+
+# Descend two levels. Edges are parent -> child; block nodes are filtered by
+# only following ids that appear as items.
+KIDS=$(jq -r --arg r "$ID" '
+  [.edges[].data] as $e
+  | [$e[] | select(.source==$r).target] as $a
+  | ($a + [$e[] | select([.source] | inside($a)).target]) | unique - [$r] | .[]' graph.json)
+
+# Locate the XRD files on each descendant.
+for k in $KIDS; do
+  curl --config "$CFG" "$API/get-item-data/$k" \
+    | jq -r --arg k "$k" '.item_data.files[]?
+        | select(.name | endswith(".dat"))
+        | "\($k)\t\(.immutable_id)\t\(.name)"'
+done > files.tsv
+
+while IFS=$'\t' read -r item fid name; do
+  mkdir -p "data/$item"
+  curl --config "$CFG" "$API/files/$fid/$name" -o "data/$item/$name"
+done < files.tsv
 ```
 
-**Cost: 12 HTTP requests cold, 0 for the traversal when warm; under 300 bytes of
-stdout.** The naive approach — list every sample, `get_item` each at full detail, and
-`load_blocks=True` to get the plots — is hundreds of kilobytes and does not fit in a
-context window.
+That is the whole retrieval: **about a dozen HTTP requests**, and the only thing
+that reaches your context is `files.tsv`. Then plot it with the snippet in SKILL.md.
 
-Note what did *not* happen: the 1.4 MB `slurry.jpg` attached to `NMC811_e1` was never
-downloaded, because `--ext-class xrd` selected only files an XRD block can parse.
+Two things to notice. Selecting on `.dat` avoided downloading the 1.4 MB `slurry.jpg`
+attached to the same sample — filter before you fetch. And `/item-graph` was the
+traversal source; the items' own `parent_items` would have found the cells but not the
+electrode.
+
+For a stricter file filter, intersect with what an `xrd` block actually accepts:
+
+```sh
+curl --config "$CFG" "$API/info/blocks" \
+  | jq -r '.data[] | select(.id=="xrd") | .attributes.accepted_file_extensions[]'
+```
 
 ## What has someone been working on lately?
 
-```
-scripts/dl sync
-jq -c 'select(.creators[]? | test("Bocarsly";"i"))
-       | {item_id, name, type, date, blocktypes}' \
-   .datalab/*/index.jsonl | sort -t'"' -k16 | tail -20
+```sh
+curl --config "$CFG" "$API/samples/" \
+  | jq -c '.samples[]
+      | select(any(.creators[]?; .display_name | test("Bocarsly"; "i")))
+      | {item_id, name, type, date, nblocks}' \
+  | sort -t'"' -k12 | tail -20
 ```
 
-Zero API calls once synced. This is what previously required a cached manifest, a
-full-text index, and a summarisation sub-agent.
+The listing endpoints already carry `creators`, `date`, `nblocks`, `nfiles` and
+`blocks`, so broad survey questions need no per-item fetches at all.
 
 ## Which items have a given block type?
 
-```
-jq -c 'select(.blocktypes[]? == "cycle") | {item_id, name}' .datalab/*/index.jsonl
-```
-
-## Find items by chemistry
-
-```
-scripts/dl find --chemform 'Na.*O2'          # regex, local index
-scripts/dl search "sodium layered oxide"     # server-side free text
+```sh
+curl --config "$CFG" "$API/samples/" \
+  | jq -c '.samples[] | select(any(.blocks[]?; .blocktype=="cycle")) | {item_id, name}'
 ```
 
-`find` is instant and offline but only sees indexed fields. `search` reaches
-descriptions but costs a request — and remember its server-side default omits starting
-materials, which is why `dl search` passes them explicitly.
+## Free-text search
 
-## Free-text search inside descriptions
-
-The listing endpoints do not carry descriptions, so this needs a deep sync first:
-
+```sh
+# Server-side. Note starting_materials must be requested explicitly -- the
+# server's default types are samples and cells only.
+curl --config "$CFG" "$API/search-items?query=sodium&types=samples,cells,starting_materials" \
+  | jq -c '.items[] | {item_id, name, type}'
 ```
-scripts/dl sync --deep                        # one request per item; say so before running it
-rg -l 'sol-gel' .datalab/*/items/
+
+Descriptions are not in the listings, so searching inside them means fetching items.
+Do that to files and `rg` them rather than pulling them into context:
+
+```sh
+mkdir -p items
+curl --config "$CFG" "$API/samples/" | jq -r '.samples[].item_id' | while read -r id; do
+  curl --config "$CFG" "$API/get-item-data/$id" -o "items/$id.json"
+done
+rg -l 'sol-gel' items/
 ```
+
+Say so before running that — it is one request per item.
+
+## Read one item without drowning in it
+
+```sh
+curl --config "$CFG" "$API/get-item-data/$ID" | jq -f assets/compact.jq
+```
+
+Add `| jq '{item_id, name, chemform, blocks: [.blocks[].blocktype], files}'` to go
+further when you only need the shape.
 
 ## Judging many items at once
 
-For "which of these 60 used a sol-gel route", do not read 60 items into the
-conversation. Fetch them to disk, then fan out:
+Fetch to disk, then fan out to subagents over slices — never read 60 items into one
+context:
 
-```
-scripts/dl ls samples | jq -r .item_id | head -60 \
-  | xargs scripts/dl get --level compact -o .datalab/out/batch.jsonl
-```
-
-Then hand slices of that file to subagents if your environment has them, and take back
-only their verdicts.
-
-## Compare an item before and after a change
-
-```
-scripts/dl get ITEM_ID --level raw -o before.json
-# ... make the change through the write ritual ...
-scripts/dl get ITEM_ID --level raw --no-cache -o after.json
-diff <(jq -S . before.json) <(jq -S . after.json)
+```sh
+for id in $(cat ids.txt); do
+  curl --config "$CFG" "$API/get-item-data/$id" | jq -f assets/compact.jq
+done > batch.jsonl
 ```

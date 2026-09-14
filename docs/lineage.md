@@ -6,16 +6,37 @@ pydantic-AI agent in
 
 | Old component | Replaced by |
 |---|---|
-| `item_manifest` cached in `Deps` | `.datalab/<host>/index.jsonl` |
-| `FullTextSearchTool` (whoosh, ~130 lines) | `ripgrep` and `jq` over that file, plus server-side `/search-items` |
-| `search_buffer`, `items_buffer`, `item_search_id_buffer` | files under `.datalab/` |
+| `item_manifest` cached in `Deps` | a file on disk, when you want one |
+| `FullTextSearchTool` (whoosh, ~130 lines) | `ripgrep` and `jq`, plus server-side `/search-items` |
+| `search_buffer`, `items_buffer`, `item_search_id_buffer` | files on disk |
 | `inspect_items_output`, `inspect_query_output` (sub-agent handoffs to avoid blowing the context) | the harness's own subagent facility, or a `jq` projection |
 | `code_writer_output` + the 447-line `CODE_PROMPT` | `reference/api.md` plus a shell |
 | `process_prompt_with_images`, `parse_file_paths`, `verify_and_load_image` | native multimodal input |
 | `%%llm` cell magic (`magics.py`) | the agent CLI itself |
 | `create_item` tool + `INGEST_PROMPT` | `dl_write.py create` (guarded) + `reference/ingest.md` |
 | chromadb vector search (commented out) | dropped — `/search-items` plus ripgrep is better at this scale and has no index to keep fresh |
-| **`utils.process_item_for_chat`** | **kept** as `compact_item()` in `_dlcore.py`, with eight fixes |
+| **`utils.process_item_for_chat`** | **kept**, as the 16-line `assets/compact.jq` |
+
+## The second lesson: do not rebuild the agent as a CLI
+
+The first draft of this repository deleted the pydantic-AI harness and then quietly
+reconstructed it — 1,960 lines of Python exposing eleven read verbs, a cache, an
+auto-spill rule, and a general-purpose plotter. It worked, and it was still wrong.
+
+Measured against it, the canonical task written by hand is **22 lines** of curl, `jq`
+and matplotlib. The wrapper was not saving work; it was adding a layer to learn, and it
+hid the API rather than teaching it. Worse, every verb was a decision frozen in advance:
+`--level compact` is a guess about what the question needs, and a generic plotter with
+`--offset`/`--normalise`/`--x-col` is strictly worse than eight lines of matplotlib
+written for the actual data.
+
+So the read wrapper was deleted. What survives is the 336 lines that a document cannot
+replace: keeping the API key out of argv, enforcing the write gate whether or not
+anyone read the instructions, and the compaction filter.
+
+The general principle, which is the same one that killed the pydantic-AI harness one
+level up: **if a capable agent would write it in a few lines anyway, do not ship it.**
+Ship what it could not have known.
 
 ## Why `process_item_for_chat` survived
 
@@ -24,7 +45,9 @@ enormous (`bokeh_plot_data`, `b64_encoded_image`), which are noise (`display_ord
 `revisions`), and that folding `unit` into `quantity` removes a key *and* removes a
 chance for the model to drop the unit.
 
-What changed, now that the consumer has a filesystem rather than a prompt slot:
+It is now a 16-line `jq` filter rather than 130 lines of Python, and gets a better
+reduction (15x vs 11x). What changed, now that the consumer has a filesystem rather
+than a prompt slot:
 
 1. Files keep `file_id` and `size`. Reducing files to bare names was fine for an agent
    that only *talks about* files; it is unactionable for one that downloads them, since

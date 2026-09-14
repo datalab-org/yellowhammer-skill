@@ -22,7 +22,7 @@ unreadable.
 | dry run | the default; `--confirm` is the opt-in, not `--dry-run` |
 | shared instance | writes to `identifier_prefix` `demo`/`public` refused unless `DATALAB_WRITE_OK=1` |
 | create over existing | hard refusal — `/save-item/` would clobber silently |
-| update | merges by default; `--replace` sends only your fields |
+| update | sends only the fields you supply; `/save-item/` merges server-side |
 | delete | refuses anything not named `yhtest_*` without `--any-item` |
 
 All refusals exit 7.
@@ -73,8 +73,9 @@ and is what `delete` requires by default.
 
 To clean up, **list first, show the list, then delete one at a time**:
 
-```
-scripts/dl ls samples | jq -r 'select(.item_id|startswith("yhtest_")) | .item_id'
+```sh
+curl --config "$CFG" "$API/samples/" \
+  | jq -r '.samples[] | select(.item_id | startswith("yhtest_")) | .item_id'
 ```
 
 Show that list to the user and get approval for it. Then delete each id

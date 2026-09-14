@@ -10,20 +10,22 @@ on, it goes inside there.
 | Path | Purpose |
 |---|---|
 | `skills/yellowhammer/SKILL.md` | the entrypoint; keep it short and route to `reference/` |
-| `skills/yellowhammer/scripts/_dlcore.py` | env, HTTP, compaction, cache. Stdlib only. |
-| `skills/yellowhammer/scripts/dl.py` | reads. **Must never contain a POST.** |
-| `skills/yellowhammer/scripts/_dlwrite.py`, `dl_write.py` | writes, dry-run by default |
-| `skills/yellowhammer/scripts/dl_plot.py` | plotting, own uv environment, no network |
+| `skills/yellowhammer/reference/` | the actual substance — API facts, traps, recipes |
+| `skills/yellowhammer/assets/compact.jq` | item compaction filter |
+| `skills/yellowhammer/scripts/dl_env.py` | credential resolution only |
+| `skills/yellowhammer/scripts/dl_write.py` | the write interlock |
 | `tests/` | `test_skill.py` (portability), `smoke.sh` (live) |
 | `docs/` | human-facing; never loaded by an agent |
 
 ## Invariants
 
-1. **`dl.py` contains no write path**, and does not import `_dlwrite`. The read/write
-   split is what lets a harness allowlist reads by command prefix without also
-   permitting mutation. Adding a POST to `dl.py` silently destroys that guarantee.
-2. **The read core stays stdlib-only.** Importing `datalab-api` into `_dlcore` would
-   reintroduce the `numpy<2` pin and the `getpass` hang.
+1. **Do not add scripts.** This skill deliberately has two, and each has a reason a
+   document cannot serve: keeping the key out of argv, and enforcing the write gate
+   whether or not anyone read the instructions. Everything else is the agent writing
+   curl or Python. A wrapper for reads was written once, measured at ~1,960 lines
+   against a 22-line hand-written equivalent, and deleted.
+2. **Writes stay in their own program.** That separation is what lets a harness
+   allowlist reads without permitting mutation.
 3. **`SKILL.md` names no harness-specific tool and contains no absolute path.**
    `tests/test_skill.py` enforces this; run it before committing.
 4. **Frontmatter carries only `name`, `description`, `license`.** Codex rejects
@@ -35,9 +37,13 @@ on, it goes inside there.
 
 ```sh
 python3 tests/test_skill.py    # portability contract
-./tests/smoke.sh               # 22 live checks
+./tests/smoke.sh               # 23 live checks, mostly asserting documented API facts
 ./install.sh status            # copy-mode targets may be stale
 ```
+
+`smoke.sh` deliberately tests the **documentation**: if `/samples/` stops keying its
+list `samples`, or `parent_items` becomes complete, a reference file is now lying and
+that matters more than a broken script.
 
 ## Testing writes
 

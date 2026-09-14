@@ -27,21 +27,20 @@ provide it natively:
 What genuinely had to be written is small: **token compaction** of datalab's very fat
 JSON, and a handful of convenience verbs. That is this repository.
 
-The payoff is measurable. The canonical task — *plot the XRD data for all samples made
-from starting material AN000811* — costs **12 HTTP requests and under 300 bytes of
-conversational output**, versus hundreds of kilobytes for the naive approach, which does
-not fit in a context window at all.
+The same logic applies one level further down, and this repo learned it the hard way:
+having deleted the agent, do not rebuild it as a CLI. See *Almost no code* below.
 
 ## Install
 
-Requires `python3` and [`uv`](https://docs.astral.sh/uv/) (only for plotting).
+Requires `python3`, `curl` and `jq`. [`uv`](https://docs.astral.sh/uv/) is handy for
+ad-hoc analysis environments but is not required.
 
 ```sh
-git clone <this repo> && cd yellowhammer-agent
+git clone <this repo> && cd yellowhammer-skill
 cp .env.example .env          # add your DATALAB_API_KEY
 chmod 600 .env
 ./install.sh install          # Claude Code, Codex CLI, Pi
-./tests/smoke.sh              # 22 checks against your instance
+./tests/smoke.sh              # 23 checks against your instance
 ```
 
 Restart your agent session — skills are enumerated at startup.
@@ -67,29 +66,38 @@ absolute paths, no dangling reference links.
 Codex blocks network access by default in its `workspace-write` sandbox, so datalab
 calls fail until that is enabled. See `docs/harnesses.md`.
 
-## What it does
+## Almost no code
+
+datalab is a plain JSON REST API, and a coding agent can call it. So this skill is
+mostly **knowledge**: 336 lines of code against 719 of documentation.
+
+The canonical task — find a starting material by barcode, traverse to everything made
+from it, download only the XRD files, plot them — is **22 lines** of curl, `jq` and
+matplotlib written on the spot:
 
 ```sh
-dl whoami                                    # preflight
-dl sync                                      # 6 requests: whole-instance index + graph
-dl find --barcode AN000811                   # local index, no network when warm
-dl graph AN000811 --dir down --format tree   # relationship traversal
-dl get ITEM_ID --level compact               # ~10x smaller than raw
-dl files get ITEM_ID --ext-class xrd --dest ./data
-uv run dl_plot.py ./data/*/*.dat -o xrd.png
+CFG=$(python3 scripts/dl_env.py --curl-config); API=$(python3 scripts/dl_env.py --url)
+curl --config "$CFG" "$API/item-graph" -o graph.json
+ID=$(curl --config "$CFG" "$API/starting-materials/" \
+     | jq -r '.items[] | select(.barcode=="AN000811").item_id')
+# ...traverse graph.json, pick .dat files, download, plot. See reference/recipes.md.
 ```
 
-Reads are unrestricted. **Writes are guarded in four layers:**
+An earlier draft wrapped all of that in ~1,960 lines of CLI. It was deleted: the wrapper
+was slower to use than writing the code, and it hid the API instead of teaching it.
 
-1. mutations live in a *separate program*, so allowlisting reads by command prefix
-   cannot reach them
-2. dry-run is the default posture — `--confirm` is the opt-in, not `--dry-run`
-3. the preview names the target instance first, because the expensive mistake is
-   writing to production while believing you are on demo
-4. writes to a shared instance are refused outright unless `DATALAB_WRITE_OK=1`
+What survives is only what cannot be a document:
 
-Layer 1 depends on the allowlist in `.claude/settings.json` being present. Without it,
-layers 2–4 still hold — but that is worth knowing rather than over-claiming.
+| | Why it exists |
+|---|---|
+| `scripts/dl_env.py` (99) | writes a 0600 curl config so the API key never enters argv, shell history, or an agent transcript. Absorbs two traps: `.env` values are often quoted, and datalab probes a *prefixed* key variable first. |
+| `scripts/dl_write.py` (204) | a safety interlock, not a convenience. Dry-run-by-default and the shared-instance refusal hold even if nobody reads SKILL.md, and keeping writes in a separate program is what lets a harness allowlist reads without permitting mutation. |
+| `assets/compact.jq` (33) | the one piece of real domain knowledge — which datalab fields are enormous. 15x reduction on a typical item. |
+
+**Writes are guarded:** dry-run is the default posture (`--confirm` is the opt-in), the
+preview names the target instance first, and writes to a shared instance are refused
+unless `DATALAB_WRITE_OK=1`. The harness allowlist in `.claude/settings.json` adds a
+fourth layer; without it the other three still hold.
 
 ## Lineage
 

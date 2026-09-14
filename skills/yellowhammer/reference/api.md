@@ -1,96 +1,98 @@
 # datalab API reference
 
-Checked against `datalab-api` v0.5.3 and the live demo instance.
+Checked against the live demo instance and `datalab-api` v0.5.3.
 
-> This file **replaces** the 447-line API prompt used by earlier versions of
-> yellowhammer. Several examples in that prompt are now wrong: `upload_file` had the
-> wrong keyword and argument order, `create_data_block` omitted its required
-> `block_type`, and `search_items`' default types exclude starting materials. Do not
-> copy code from the old prompt.
+> This replaces the 447-line API prompt used by earlier versions of yellowhammer.
+> Several of its examples had gone wrong as the API moved — `upload_file` with the
+> wrong keyword and argument order, `create_data_block` missing its required
+> `block_type`, `search_items` defaults excluding starting materials. Do not copy code
+> from the old prompt.
 
-## Prefer `dl`
+## Auth
 
-`scripts/dl` covers the read surface and handles compaction, caching and the request
-budget. Drop to Python only for analysis or for endpoints `dl` does not wrap.
+Header `DATALAB-API-KEY`. Get it via `scripts/dl_env.py --curl-config`, which writes a
+0600 curl config so the key stays out of argv and your transcript.
 
-## REST endpoints
+Resolution order is **prefixed variable first**: on an instance whose
+`identifier_prefix` is `demo`, `DEMO_DATALAB_API_KEY` beats `DATALAB_API_KEY`.
 
-Auth is the header `DATALAB-API-KEY`. Collection endpoints 308-redirect, so keep the
-trailing slash (`curl` needs `-L`).
+## Endpoints
+
+```sh
+CFG=$(python3 scripts/dl_env.py --curl-config); API=$(python3 scripts/dl_env.py --url)
+curl --config "$CFG" "$API/samples/" | jq '.samples | length'
+```
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/info` | unauthenticated; gives `identifier_prefix`, versions, features |
-| GET | `/info/blocks` | live block-type registry |
-| GET | `/get-current-user/` | authenticated user |
-| GET | `/samples/` | samples **and** cells |
-| GET | `/starting-materials/`, `/equipment/`, `/collections/` | other types |
-| GET | `/get-item-data/{item_id}` | full item; envelope also carries `parent_items`/`child_items` |
+| GET | `/info` | unauthenticated |
+| GET | `/info/blocks` | live block registry |
+| GET | `/get-current-user/` | who the key belongs to |
+| GET | `/samples/` | samples and cells; key is `samples` |
+| GET | `/starting-materials/`, `/equipment/` | key is `items` |
+| GET | `/collections` | **no** trailing slash |
+| GET | `/get-item-data/{item_id}` | envelope also carries `parent_items`/`child_items` |
 | GET | `/items/{refcode}` | same, by refcode |
-| GET | `/search-items?query=Q&types=a,b` | free-text |
-| GET | `/item-graph[/{item_id}]` | **the only complete relationship graph** |
-| GET | `/files/{immutable_id}/{name}` | raw file bytes |
+| GET | `/search-items?query=Q&types=a,b` | types default excludes starting materials |
+| GET | `/item-graph[/{item_id}]` | the only complete relationship graph |
+| GET | `/files/{immutable_id}/{name}` | raw bytes; URL-encode the name |
 | POST | `/new-sample/` | create; expects **201** |
-| POST | `/save-item/` | update |
-| POST | `/delete-sample/` | delete; **absent from the Python client** |
+| POST | `/save-item/` | update; **merges** server-side |
+| POST | `/delete-sample/` | delete; absent from the Python client |
 | POST | `/update-block` | regenerate a block — **this is a write** |
 
-Listing envelopes are inconsistent: `/samples/` returns `{"samples": [...]}` while the
-others return `{"items": [...]}`.
+Gotchas worth repeating: listing envelopes are inconsistent (`samples` vs `items`);
+collection paths 308-redirect so pass `-L`; a filename with `#` truncates the URL
+unless encoded.
 
-## The Python escape hatch
+### Write envelopes
+
+Easy to reverse, so check before hand-rolling one:
+
+```
+create   POST /new-sample/    {"new_sample_data": {...item, "item_id":…, "type":…},
+                               "generate_id_automatically": false}    -> 201
+update   POST /save-item/     {"item_id": …, "data": {...}}           -> 200
+delete   POST /delete-sample/ {"item_id": …}                          -> 200
+```
+
+`/save-item/` **merges**: verified by sending only `{"name": ...}` and observing
+`chemform`, `description` and `synthesis_description` survive. Send only the fields you
+mean to change — echoing a fetched item back replays stale `blocks_obj` and `revision`
+state and invites a lost update.
+
+## Using the Python client
+
+Usually unnecessary — curl is enough. Reach for it for multipart upload and block
+creation, where its logic is non-trivial:
 
 ```python
 # /// script
-# requires-python = ">=3.10"
 # dependencies = ["datalab-api==0.5.3"]
 # ///
-import sys, pathlib
-sys.path.insert(0, "skills/yellowhammer/scripts")
-from _dlcore import load_env
-load_env()
-
 from datalab_api import DatalabClient
 DatalabClient.interactive = False        # CLASS attribute, BEFORE constructing
-
-with DatalabClient("https://demo-api.datalab-org.io", log_level="ERROR") as client:
-    ...
+with DatalabClient("https://demo-api.datalab-org.io", log_level="ERROR") as c:
+    c.upload_file(item_id="ID", file_path="scan.xrdml")
 ```
 
-Run it as `uv run script.py < /dev/null`.
-
-Three traps, all verified:
+Run as `uv run script.py < /dev/null`. Three traps, all verified:
 
 1. **`interactive` is a class attribute, not an `__init__` keyword.** `_find_api_key()`
-   runs at the end of `__init__` and calls `getpass()` when no key is set, which blocks
-   forever in a non-interactive shell.
-2. **`datalab-api` pins `numpy<2`** through `bokeh~=2.4`, purely to deserialize plot
-   JSON. Never put it in the same environment as your analysis code; keep fetch and
-   analysis in separate `uv` environments that share files on disk.
-3. **`DatalabClient.__init__` makes three network calls** before returning
-   (`_detect_api_url`, `get_info`, `get_block_info`), so construct one client and reuse
-   it rather than one per operation.
+   runs at the end of `__init__` and calls `getpass()` when no key is set — that blocks
+   forever in a non-interactive shell, and `getpass` reads `/dev/tty` so redirecting
+   stdin does not save you.
+2. **It pins `numpy<2`** via `bokeh~=2.4`. Never install it alongside your analysis
+   environment.
+3. **`__init__` makes three network calls** before returning, so construct one client
+   and reuse it.
 
-## Client methods, corrected
+Method caveats: `get_item()` returns `item_data` only, **discarding
+`parent_items`/`child_items`**; `get_item_files()` writes into the current working
+directory with no destination argument and warn-skips rather than overwriting;
+`search_items()` excludes starting materials by default; `create_data_block()` requires
+`block_type`; `create_item()` mutates the dict you pass it. There is no `delete_item()`
+even though the endpoint exists. The bundled `datalab` CLI is an interactive REPL with
+an animated intro and cannot be scripted.
 
-| Method | Real signature | Caveat |
-|---|---|---|
-| `get_items` | `(item_type="samples")` | `cells` maps to `samples` |
-| `search_items` | `(query, item_types=("samples","cells"))` | **excludes starting materials by default** — pass them explicitly |
-| `get_item` | `(item_id=None, refcode=None, load_blocks=False)` | returns `item_data` only, **discarding `parent_items`/`child_items`**; `load_blocks=True` is a write and a token bomb |
-| `create_item` | `(item_id, item_type, item_data, collection_id, collection_ids, group_ids)` | mutates the `item_data` dict you pass in |
-| `update_item` | `(item_id, item_data)` | sets the keys you send |
-| `get_item_files` | `(item_id)` | **downloads into the current working directory**, no destination argument, warns-and-skips rather than overwriting, returns `None` |
-| `upload_file` | `(item_id, file_path, replace_file_id=None)` | returns a dict with `not_modified` |
-| `create_data_block` | `(item_id, block_type, file_ids=None, file_paths=None)` | `block_type` is **required** |
-| `get_block` | `(item_id, block_id, block_data, event_data)` | `block_data` must contain `blocktype`; this is a write |
-
-There is also a bundled `datalab` CLI. It is an interactive REPL with an animated
-intro and only three subcommands rendering Rich tables — not usable from a script.
-
-## Known gaps (upstream candidates)
-
-See `docs/upstream.md` in the repository. The short list: expose `/item-graph`; stop
-discarding `parent_items`/`child_items`; give `get_item_files` a destination; make
-`interactive` a constructor argument defaulting to `sys.stdin.isatty()`; add
-`delete_item()`; make bokeh an optional extra.
+See `docs/upstream.md` for which of these are worth fixing upstream.

@@ -11,158 +11,127 @@ license: MIT
 render attached instrument data, and **relationships** linking items to what they were
 made from.
 
-This skill gives you read access to a datalab instance, local analysis and plotting of
-its raw data, and guarded write access.
+**Write the code yourself.** datalab is a plain JSON REST API; the work is curl, `jq`,
+and a few lines of Python. This skill is mostly knowledge — the endpoint shapes, the
+traps, and the handful of facts that are expensive to rediscover. There are exactly two
+scripts, and both earn it: `dl_env.py` keeps your API key out of argv, and
+`dl_write.py` is a safety interlock on mutations.
 
-**Every path below is relative to this file's directory.** Do not rewrite them as
-absolute paths; the install location differs per agent.
+**Every path below is relative to this file's directory.**
 
 ## Preflight
 
-Always run this first. It resolves the instance, proves the key works, and turns every
-common misconfiguration into a named error:
-
 ```
-scripts/dl whoami
-```
-
-| Exit | Meaning | Fix |
-|---|---|---|
-| 0 | fine | proceed |
-| 2 | no API key | the message names the exact file to create; see `reference/troubleshooting.md` |
-| 4 | key rejected | wrong key, or the item belongs to another user |
-| 5 | cannot reach the instance | network, or a sandbox with networking disabled |
-
-The instance comes from `DATALAB_URL`, else a `.env` file, else the demo deployment.
-**Never guess an instance URL**, and never write to one the user has not named.
-
-## Two ways to call datalab
-
-1. **`scripts/dl SUBCOMMAND`** — preferred. Handles compaction, caching, and the
-   request budget for you.
-2. **Direct Python**, for analysis or API surface `dl` does not wrap:
-   ```
-   uv run --with datalab-api python your_script.py < /dev/null
-   ```
-   Save it to a file first rather than using a long heredoc, so it is reviewable and
-   re-runnable. Two things will bite you: `DatalabClient.interactive` is a **class**
-   attribute that must be set to `False` *before* constructing the client, or a missing
-   key blocks forever on a password prompt; and `datalab-api` pins `numpy<2`, so never
-   put it in the same environment as your plotting code. See `reference/api.md`.
-
-## The working loop
-
-**Survey → narrow → fetch detail → analyse.**
-
-```
-scripts/dl sync                    # 6 requests, whole-instance index + graph
-scripts/dl find --barcode AN000811 # searches the local index; no network when warm
-scripts/dl graph ITEM_ID --format ids
-scripts/dl get ITEM_ID --level compact
+python3 scripts/dl_env.py            # prints the URL and a key fingerprint, never the key
+CFG=$(python3 scripts/dl_env.py --curl-config)
+curl --config "$CFG" "$(python3 scripts/dl_env.py --url)/get-current-user/"
 ```
 
-**Never print a whole manifest or a full item into the conversation.** One cell with
-chat history is ~37 KB raw (~10k tokens); the whole instance listing is larger still.
-`dl get --level compact` reduces that to ~3.5 KB and `--level summary` to ~0.5 KB.
+`--curl-config` writes a 0600 file holding the auth header. Use it rather than
+`-H "DATALAB-API-KEY: $KEY"`, which puts the key in argv, in shell history, and in your
+own transcript. Delete it when done.
 
-Anything over 12 KB is written to a file automatically and you get back a path plus the
-first few records. The rule: **if you are going to filter it, spill it and `jq` it; if
-you are going to read it, print it.**
+Two traps it exists to absorb: `.env` values are frequently quoted, so a naive
+`cut -d= -f2-` yields a key with quotes attached and a baffling 401; and datalab probes
+a **prefixed** variable first, so a stale `DEMO_DATALAB_API_KEY` silently beats
+`DATALAB_API_KEY`.
 
-Bulk JSON stays on disk under `.datalab/`. If your environment offers a subagent or
-background-task facility, hand it a file path and a one-sentence question and take back
-only the answer. If it does not, project the fields you need with `jq` and read that.
+If you cannot reach the instance at all, you may be in a sandbox with networking
+disabled — see `reference/troubleshooting.md`.
 
-## Read commands
+## Reading
 
-| Command | Purpose |
+Plain GETs. `-L` matters: collection paths 308-redirect, and Python 3.10's `urllib`
+will not follow that.
+
+| Path | Notes |
 |---|---|
-| `dl whoami` | authenticated user, key fingerprint (never the key) |
-| `dl info` | version, features, live block-type registry |
-| `dl sync [--deep]` | refresh index + graph; `--deep` also walks every item (expensive) |
-| `dl ls [TYPE...]` | list items as JSONL |
-| `dl find --barcode/--name/--chemform/--creator` | query the local index |
-| `dl search QUERY` | server-side free-text search |
-| `dl get ID... --level summary\|compact\|full\|raw` | fetch items |
-| `dl graph ID --dir down\|up\|both --format ids\|tree\|edges` | traverse relationships |
-| `dl files ls\|get ID... --ext-class xrd --dest DIR` | list or download attachments |
-| `dl blocks ls ID` | block inventory, without triggering regeneration |
-| `dl raw PATH` | escape hatch to any GET endpoint |
+| `/info` | unauthenticated; `identifier_prefix`, versions, features |
+| `/info/blocks` | live block-type registry — **fetch it, never hardcode it** |
+| `/samples/` | samples **and** cells; envelope key is `samples`, not `items` |
+| `/starting-materials/`, `/equipment/` | envelope key is `items` |
+| `/collections` | no trailing slash, unlike the others |
+| `/get-item-data/{item_id}` | one item |
+| `/search-items?query=Q&types=a,b` | **types defaults exclude starting materials** |
+| `/item-graph` | **the only complete relationship graph** |
+| `/files/{immutable_id}/{name}` | raw bytes; URL-encode the name |
 
-**Use `dl graph`, not an item's own `parent_items`/`child_items`.** Those reflect only
-synthesis-constituent links, so a cell's `is_part_of` edge to its electrode is missing.
-`dl graph` reads `/item-graph`, the only complete edge source. This is the difference
-between finding three derived items and silently finding one.
+**Use `/item-graph` for relationships.** An item's own `parent_items`/`child_items`
+reflect only synthesis-constituent links, so a cell's `is_part_of` edge to its electrode
+is missing. On the demo instance `NMC811_e1_c2` reports empty parents while the graph
+carries `NMC811_e1 -> NMC811_e1_c2` — the difference between finding three derived items
+and finding one. Node types include `blocks`; filter those out before traversing.
+
+Items are fat. Pipe them through the compaction filter before reading one:
+
+```
+curl --config "$CFG" "$API/get-item-data/$ID" | jq -f assets/compact.jq
+```
+
+That is typically a 10–15x reduction. **Never print a whole item or a full listing into
+the conversation** — a cell with chat history is ~37 kB raw. Write bulk JSON to a file
+and narrow it with `jq`/`rg`; if you are going to filter it, spill it, and if you are
+going to read it, compact it first.
+
+If your environment offers a subagent facility, hand it a file path and a
+one-sentence question and take back only the answer.
+
+## Analysis and plots
+
+Write them inline, tailored to the question. Do not build a general-purpose plotter.
+
+```python
+import glob, matplotlib; matplotlib.use("Agg")
+import matplotlib.pyplot as plt, numpy as np
+fig, ax = plt.subplots(figsize=(9, 5.5), dpi=140)
+for i, f in enumerate(sorted(glob.glob("data/*/*.dat"))):
+    d = np.loadtxt(f)                      # XRD .dat is 2theta, intensity, sigma
+    ax.plot(d[:, 0], d[:, 1] + i * 2e5, lw=0.8, label=f.split("/")[1])
+ax.set(xlabel="2theta / degrees", ylabel="Intensity (offset)")
+ax.legend(frameon=False); fig.tight_layout(); fig.savefig("xrd.png")
+```
+
+Run it with `uv run --with matplotlib --with numpy python plot.py`. **Do not add
+`datalab-api` to that environment** — it pins `numpy<2` via `bokeh~=2.4`. Fetch with
+curl, analyse separately. Never call `plt.show()`; save and report the path.
+
+Columnar ASCII (`.dat`, `.xy`, `.xye`, `.csv`) you can parse directly. Binary formats
+(`.xrdml`, `.brml`, `.rasx`, `.mpr`) you cannot — those need datalab's own parser via a
+block, which is a write. See `reference/blocks.md`.
 
 ## Writing to datalab
 
 **This skill requires explicit user approval in the conversation before any write.**
 Cite this rule when you pause; it is the reason you are pausing.
 
-Reads are free. A write is anything that creates or changes server-side data:
-`dl_write.py create|update|delete`, or Python calling `create_item`, `update_item`,
-`upload_file`, `create_data_block`, or `create_collection`.
-
-For every write, in this order:
+Use `scripts/dl_write.py` rather than POSTing yourself. It is dry-run by default, it
+refuses to write to a shared instance without `DATALAB_WRITE_OK=1`, it refuses to create
+over an existing item, and it will not delete anything not named `yhtest_*`.
 
 1. Run the command **without** `--confirm`. It sends nothing and prints the target
-   instance, the operation, and the exact payload or diff.
+   instance and the exact payload or diff.
 2. Show that plan to the user and ask for approval in plain language. **Name the
-   instance URL.** End your turn and wait for their reply.
-3. Only after the user approves **in a message**, re-run the identical command with
+   instance URL.** End your turn and wait.
+3. Only after they approve **in a message**, re-run the identical command with
    `--confirm`.
-4. Report the resulting `item_id` and refcode.
 
-One approval covers only the operations in the plan you showed. If the request changes,
-re-plan. Never loop over `--confirm`: one approval, one item.
+One approval covers only the plan you showed. Never loop `--confirm` over a list.
 
-Writes to a shared instance (the public demo) are refused outright unless
-`DATALAB_WRITE_OK=1` is set. Name test items `yhtest_*` with a `[yh-test]` title so they
-can be identified and swept up. See `reference/writes.md`.
+Uploading a file and creating a block are also writes and are not wrapped — see
+`reference/writes.md` for their payloads, and get the same approval first.
 
-`dl get --level raw` is a plain read, but **regenerating a block is a write** —
-`/update-block` persists to the database and returns megabytes of plot JSON. `dl blocks
-ls` inventories blocks without triggering it.
+Note `POST /update-block` **persists to the database**, so regenerating a block is a
+write even though it feels like a read.
 
-## Data files and plots
-
-```
-scripts/dl graph AN000811 --dir down --format ids \
-  | scripts/dl files get --ext-class xrd --dest .datalab/files
-uv run scripts/dl_plot.py .datalab/files/*/*.dat -o .datalab/out/xrd.png \
-  --xlabel "2theta / degrees" --ylabel Intensity --offset auto
-```
-
-`--ext-class xrd` selects only what an XRD block can parse, so a 1.4 MB photo attached
-to the same sample is not downloaded. Files land under a per-item directory, which also
-gives `dl_plot` its series labels for free.
-
-`dl_plot.py` runs in its own environment and never touches the network. It writes a
-`.manifest.json` beside the PNG describing what was plotted. It handles columnar ASCII
-(`.dat`, `.xy`, `.xye`, `.csv`). **Binary instrument formats (`.xrdml`, `.brml`,
-`.rasx`) cannot be parsed locally** — use datalab's own parser via a block instead, and
-remember that is a guarded write. See `reference/blocks.md`.
-
-Never call `plt.show()`. Save to a file and tell the user the path.
-
-## Creating items from a lab-notebook photo
-
-The image is already available to you — read it directly. Extract: name, chemical
-formula, date, synthesis description, and any starting materials mentioned. Look up
-those starting materials with `dl find` so the new item can reference real ids rather
-than free text.
-
-**Anything not legible in the image must be asked about, not invented.** Then follow the
-write ritual above. See `reference/ingest.md`.
-
-## Reference files
+## Reference
 
 | File | Read it when |
 |---|---|
-| `reference/api.md` | writing direct Python, or you need an endpoint `dl` does not wrap |
-| `reference/data-model.md` | you need item/block/relationship structure or identifier semantics |
-| `reference/blocks.md` | choosing a block type, or mapping a file extension to a parser |
-| `reference/writes.md` | constructing a create/update payload |
-| `reference/recipes.md` | worked solutions to common multi-step questions |
+| `reference/api.md` | endpoint details, worked curl, the Python client's traps |
+| `reference/data-model.md` | item/block/relationship structure, identifier semantics |
+| `reference/blocks.md` | choosing a block type or mapping an extension to a parser |
+| `reference/writes.md` | create/update/upload/block payloads |
+| `reference/recipes.md` | worked multi-step solutions |
 | `reference/ingest.md` | transcribing a lab-notebook page into an item |
-| `reference/troubleshooting.md` | any non-zero exit code |
+| `reference/troubleshooting.md` | anything failing |
+| `assets/compact.jq` | the item-compaction filter |

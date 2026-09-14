@@ -10,14 +10,13 @@ writes `ask`, which is what makes the structural read/write split load-bearing:
 
 ```jsonc
 "permissions": {
-  "allow": ["Bash(./skills/yellowhammer/scripts/dl:*)",
-            "Bash(uv run ./skills/yellowhammer/scripts/dl_plot.py:*)"],
-  "ask":   ["Bash(./skills/yellowhammer/scripts/dl_write.py:*)"]
+  "allow": ["Bash(python3 skills/yellowhammer/scripts/dl_env.py:*)"],
+  "ask":   ["Bash(python3 skills/yellowhammer/scripts/dl_write.py:*)"]
 }
 ```
 
-Because `dl.py` contains no POST code path, a read allowlist cannot be widened into a
-write by argument juggling.
+Reads are plain curl, so there is nothing to allowlist for them. Mutations live in
+their own program, which is what makes the `ask` rule meaningful.
 
 ## Codex CLI — installs and validates, not yet exercised
 
@@ -47,8 +46,8 @@ fail until you set, in `~/.codex/config.toml`:
 network_access = true
 ```
 
-This is the reason `dl whoami` exists as a preflight: it turns that into a named,
-documented failure rather than a confusing timeout.
+SKILL.md opens with a preflight request for this reason: it turns the sandbox block
+into an obvious first failure rather than a confusing one three steps in.
 
 Codex also reads a per-skill `agents/openai.yaml` for display metadata, which the other
 harnesses ignore.
