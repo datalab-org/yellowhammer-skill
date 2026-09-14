@@ -1,0 +1,20 @@
+# Secrets — keep first, before anything else
+.env
+.env.*
+!.env.example
+*~
+\#*\#
+.\#*
+
+# Agent working cache
+.datalab/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS
+.DS_Store
