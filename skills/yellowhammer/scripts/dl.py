@@ -114,6 +114,15 @@ def do_sync(client: Client, deep: bool = False, full: bool = False) -> dict:
     return meta
 
 
+def read_index(client: Client) -> list[dict]:
+    """Read the index if it exists. Never syncs -- for callers that only want
+    last_modified values to validate their item cache."""
+    p = paths(client.url)["index"]
+    if not p.is_file():
+        return []
+    return [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+
+
 def ensure_index(client: Client, max_age: int) -> list[dict]:
     if index_age(client.url) > max_age:
         warn("index stale; syncing")
@@ -250,7 +259,7 @@ def render_tree(root_node: dict, hits: list[dict]) -> str:
 def cmd_info(client, args):
     info = client.info()
     blocks = {}
-    for b in unwrap_list(client.get("/info/blocks")):
+    for b in client.block_info():
         attrs = b.get("attributes", b)
         bid = attrs.get("id") or b.get("id")
         if bid:
@@ -314,7 +323,7 @@ def cmd_search(client, args):
 
 
 def cmd_get(client, args):
-    index = {r["item_id"]: r for r in ensure_index(client, args.max_age)} if not args.no_cache else {}
+    index = {r["item_id"]: r for r in read_index(client)} if not args.no_cache else {}
     results = []
     for item_id in args.ids:
         raw = fetch_item(client, item_id, use_cache=not args.no_cache, index=index.get(item_id))
@@ -366,6 +375,9 @@ def cmd_find(client, args):
     emit(dumps_jsonl(hits), paths(client.url)["out"] / "find.jsonl", args.out, args.force_stdout)
 
 
+_BLOCK_EXT_CACHE: dict[str, dict[str, list[str]]] = {}
+
+
 def block_extensions(client: Client) -> dict[str, list[str]]:
     """Map blocktype -> accepted file extensions, fetched live.
 
@@ -373,12 +385,15 @@ def block_extensions(client: Client) -> dict[str, list[str]]:
     that list grows. The previous generation of this project froze an
     equivalent table into a 447-line prompt, which is now partly wrong.
     """
+    if client.url in _BLOCK_EXT_CACHE:
+        return _BLOCK_EXT_CACHE[client.url]
     out = {}
-    for b in unwrap_list(client.get("/info/blocks")):
+    for b in client.block_info():
         attrs = b.get("attributes", b)
         bid = attrs.get("id") or b.get("id")
         if bid:
             out[bid] = [e.lower() for e in (attrs.get("accepted_file_extensions") or [])]
+    _BLOCK_EXT_CACHE[client.url] = out
     return out
 
 
@@ -431,7 +446,7 @@ def item_files(client: Client, item_id: str, index: dict | None,
 
 def cmd_files(client, args):
     import hashlib
-    index = {r["item_id"]: r for r in ensure_index(client, args.max_age)} if not args.no_cache else {}
+    index = {r["item_id"]: r for r in read_index(client)} if not args.no_cache else {}
     ids = args.ids or [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
     found = []
     for item_id in ids:
@@ -460,7 +475,7 @@ def cmd_blocks(client, args):
     """Inventory only. Never triggers regeneration: POST /update-block persists
     to the database and returns megabytes of bokeh JSON, so it is a write and
     lives in dl_write.py."""
-    index = {r["item_id"]: r for r in ensure_index(client, args.max_age)}
+    index = {r["item_id"]: r for r in read_index(client)}
     raw = fetch_item(client, args.item_id, use_cache=not args.no_cache,
                      index=index.get(args.item_id))
     if raw is None:

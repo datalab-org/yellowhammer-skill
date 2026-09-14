@@ -214,10 +214,47 @@ class Client:
 
     # -- instance metadata (unauthenticated) --------------------------------
 
+    INFO_TTL = 3600
+
     def info(self) -> dict:
-        if self._info is None:
-            self._info = self._json("/info", auth=False)["data"]["attributes"]
+        """Instance metadata, cached on disk.
+
+        Every process that talks to datalab needs this (the API key is resolved
+        against identifier_prefix), so without a cache a pipeline of three dl
+        invocations pays three /info handshakes before doing any real work.
+        """
+        if self._info is not None:
+            return self._info
+        cache = workdir(self.url) / "info.json"
+        try:
+            if cache.is_file() and time.time() - cache.stat().st_mtime < self.INFO_TTL:
+                self._info = json.loads(cache.read_text())
+                return self._info
+        except (OSError, json.JSONDecodeError):
+            pass
+        self._info = self._json("/info", auth=False)["data"]["attributes"]
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(self._info))
+        except OSError:
+            pass
         return self._info
+
+    def block_info(self) -> list:
+        """Live block-type registry, cached on disk alongside /info."""
+        cache = workdir(self.url) / "blocks.json"
+        try:
+            if cache.is_file() and time.time() - cache.stat().st_mtime < self.INFO_TTL:
+                return json.loads(cache.read_text())
+        except (OSError, json.JSONDecodeError):
+            pass
+        data = unwrap_list(self.get("/info/blocks"))
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(data))
+        except OSError:
+            pass
+        return data
 
     @property
     def prefix(self) -> str | None:
