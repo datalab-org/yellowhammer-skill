@@ -77,7 +77,9 @@ will not follow that.
 | `/item-graph` | **the only complete relationship graph** |
 | `/files/{immutable_id}/{name}` | raw bytes; URL-encode the name |
 
-**Use `/item-graph` for relationships.** An item's own `parent_items`/`child_items`
+**Use `/item-graph` for relationships**, scoped to the item
+(`/item-graph/ITEM_ID?max_depth=N`) — the global graph is ~1.4 MB on a 1,900-sample
+instance. An item's own `parent_items`/`child_items`
 reflect only synthesis-constituent links, so a cell's `is_part_of` edge to its electrode
 is missing. For deep or repeated traversals the Python client wraps this as
 `get_item_graph(item_id, max_depth=N, as_networkx=True)`, which hands you a
@@ -169,6 +171,7 @@ write even though it feels like a read.
 | `reference/data-model.md` | item/block/relationship structure, identifier semantics |
 | `reference/blocks.md` | choosing a block type or mapping an extension to a parser |
 | `reference/writes.md` | create/update/upload/block payloads, and lab-notebook ingest |
-| `reference/recipes.md` | worked multi-step solutions |
+| `reference/recipes.md` | worked multi-step solutions, and working at scale |
+| `examples/*.sh` | runnable versions; `grep -h '^# TASK:' examples/*.sh` to list them |
 | `reference/troubleshooting.md` | anything failing |
 | `assets/compact.jq` | the item-compaction filter |
