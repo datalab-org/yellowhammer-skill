@@ -11,9 +11,10 @@ on, it goes inside there.
 |---|---|
 | `skills/yellowhammer/SKILL.md` | the entrypoint; keep it short and route to `reference/` |
 | `skills/yellowhammer/reference/` | the actual substance — API facts, traps, recipes |
+| `skills/yellowhammer/examples/` | runnable tasks, one per file, executed by the test suite |
 | `skills/yellowhammer/assets/compact.jq` | item compaction filter |
 | `skills/yellowhammer/scripts/dl_plan.py` | read-only write preview |
-| `tests/` | `test_skill.py` (portability), `test_offline.py` (everything else) |
+| `tests/` | `test_skill.py` (portability), `test_offline.py`, `test_examples.py` |
 | `docs/` | human-facing; never loaded by an agent |
 
 ## Invariants
@@ -61,3 +62,23 @@ and is deliberately not set in any script.
 `.env` is gitignored along with `*~`, `#*#` and `.#*` — editor autosaves of a secrets
 file are a real leak vector and were present in this directory before the first commit.
 Never paste a key into a command line; it lands in shell history and the transcript.
+
+## Adding an example
+
+Examples live in `skills/yellowhammer/examples/`, one task per file. Each must:
+
+- open with `# TASK:` (one line) and `# NEEDS:` — the index is generated from these
+- `set -euo pipefail`
+- take `$API` and `$DATALAB_API_KEY`; **no hardcoded hostname**, so it runs anywhere
+- have an entry in `EXPECT` in `tests/test_examples.py`
+
+`tests/test_examples.py` runs each one against the mock server and checks both the
+structural rules and the output. That is the whole point: an example nobody executes
+drifts, and a drifted example is worse than none. This project has been bitten twice
+that way — a vendored prompt whose `upload_file` signature had gone stale, and a `jq`
+path that was wrong in two reference files at once.
+
+The mock is a floor, not a ceiling. It catches syntax errors, `jq` typos and structural
+drift, but it cannot catch a server that changed behaviour. Run examples against a real
+instance when you have one — that is how the scale figures in `reference/recipes.md`
+were found, and they were invisible on a seven-sample demo.

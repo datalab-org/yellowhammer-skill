@@ -1,0 +1,5 @@
+[{"item_id": "example_sample_01", "type": "samples", "name": "Example sample",
+  "chemform": "NaCl", "nblocks": 3, "nfiles": 2,
+  "last_modified": "2026-01-03T00:00:00+00:00",
+  "creators": [{"display_name": "A. Person"}],
+  "blocks": [{"blocktype": "xrd"}, {"blocktype": "media"}, {"blocktype": "chat"}]}]

@@ -1,5 +1,17 @@
 # Recipes
 
+Runnable versions of several of these live in `examples/`, one task per file,
+each with a `# TASK:` line. List them before writing your own:
+
+```sh
+grep -h '^# TASK:' examples/*.sh
+```
+
+They take `$API`, `$DATALAB_API_KEY` and their own parameters, so they work
+against any instance. They are executed by the repository's test suite against a
+mock server, so unlike a pasted snippet they cannot quietly rot.
+
+
 Worked solutions. All of them assume the preflight from SKILL.md has run:
 
 ```sh
@@ -118,4 +130,38 @@ context:
 for id in $(cat ids.txt); do
   curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/get-item-data/$id" | jq -f assets/compact.jq
 done > batch.jsonl
+```
+
+## Working on a large instance
+
+Everything above is written to scale, and it matters. Measured on a real
+deployment holding ~1,900 samples:
+
+| request | size | note |
+|---|---|---|
+| `/samples/` (full listing) | ~970 kB | never print it; filter with `jq` |
+| the same, projected to summary fields | ~260 kB | still far too large to read |
+| `/item-graph` (global) | **~1.4 MB** | ~4,400 nodes. Do not fetch this. |
+| `/item-graph/ITEM_ID` | 132 bytes | same question, scoped |
+| `/item-graph/ITEM_ID?max_depth=4` | varies | a hub item reached ~850 kB |
+
+Two rules follow:
+
+**Scope the graph to the item.** `/item-graph/ITEM_ID?max_depth=N` answers
+"what came from this?" without downloading the instance. The global graph is
+only reasonable on a small or demo deployment, and `max_depth` is honoured from
+datalab 0.7.6.
+
+**Always redirect listings to a file and filter them there.** `curl ... -o
+samples.json` then `jq`, rather than piping into your own context. Pipe to a
+terminal only when the filter is already narrow — a count, a `select` over one
+creator, the top twenty by date.
+
+A leaf item's graph is bytes; a well-connected one is hundreds of kilobytes.
+Check the size before reading:
+
+```sh
+curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" \
+     "$API/item-graph/$ID?max_depth=3" -o graph.json
+wc -c graph.json          # decide whether to read it or jq it
 ```
