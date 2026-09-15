@@ -84,3 +84,34 @@ assuming a column order; `np.loadtxt` will tell you if it is ragged.
 You are calling the API directly, so there is no cache to invalidate. If you saved
 items to files earlier in the session, refetch rather than trusting them — another
 user of a shared instance may have changed them.
+## Inspecting .env without leaking the key
+
+Two mistakes are easy to make here, and both have bitten this project.
+
+**Mask on the value, not on an anchored key name.** A pattern like
+`sed -E 's/^DATALAB_API_KEY=.*/.../'` looks right and silently fails on commented,
+indented, or `export `-prefixed lines, printing the secret in full. Match the assignment
+anywhere in the line:
+
+```sh
+sed -E 's/(API_KEY=).*/\1<redacted>/' .env
+```
+
+Better still, never print the value at all — compare fingerprints instead:
+
+```sh
+python3 -c "import hashlib,sys; print(hashlib.sha256(sys.stdin.read().strip().encode()).hexdigest()[:12])"
+```
+
+**A recursive search will not find your secrets.** `ripgrep`, and `ugrep` when it is
+installed as `grep`, skip files matched by `.gitignore` while traversing — and `.env`,
+`.env~` and `#.env#` are exactly what `.gitignore` excludes. So a sweep like
+`grep -rl SECRET ~/` reports "clean" while a copy sits in plain sight. Pass
+`--no-ignore` (ripgrep) or `--no-ignore-files` (ugrep) when auditing.
+
+Naming a path explicitly is unaffected — `rg PATTERN .datalab/items/` searches a
+gitignored directory normally. It is only traversal from a parent that skips.
+
+**Editor backups are the recurring leak.** `.env~`, `#.env~#` and `.#.env` are created
+automatically and outlive the edit. Keep `*~`, `#*#` and `.#*` in `.gitignore`, and
+delete them once you are done — a rotated key is cheap, a leaked one is not.

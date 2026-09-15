@@ -154,9 +154,11 @@ def main() -> int:
              "generate_id_automatically": False} if args.action == "create"
             else {"item_id": args.item_id, "data": payload} if args.action == "update"
             else {"item_id": args.item_id})
-    fd, path = tempfile.mkstemp(prefix="datalab-body-", suffix=".json")
-    os.write(fd, json.dumps(body, indent=2).encode())
-    os.close(fd)
+    # One deterministic path, overwritten, rather than a fresh mkstemp per call:
+    # previewing is cheap and gets done repeatedly, and the old form left dozens
+    # of orphaned request bodies in the temp directory.
+    path = Path(tempfile.gettempdir()) / "datalab-write-body.json"
+    path.write_text(json.dumps(body, indent=2))
 
     print("  Nothing has been sent. Show this plan to the user and wait for approval.")
     print("  After they approve, run exactly:\n")
