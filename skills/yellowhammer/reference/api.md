@@ -41,7 +41,7 @@ curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/samples/" | jq '.samples |
 | GET | `/get-item-data/{item_id}` | envelope also carries `parent_items`/`child_items` |
 | GET | `/items/{refcode}` | same, by refcode |
 | GET | `/search-items?query=Q&types=a,b` | types default excludes starting materials |
-| GET | `/item-graph[/{item_id}]` | the only complete relationship graph |
+| GET | `/item-graph[/{item_id}]` | relationships; see `data-model.md` |
 | GET | `/files/{immutable_id}/{name}` | raw bytes; URL-encode the name |
 | POST | `/new-sample/` | create; expects **201** |
 | POST | `/save-item/` | update; **merges** server-side |

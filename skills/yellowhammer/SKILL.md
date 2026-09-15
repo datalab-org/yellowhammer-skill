@@ -168,8 +168,7 @@ write even though it feels like a read.
 | `reference/api.md` | endpoint details, worked curl, the Python client's traps |
 | `reference/data-model.md` | item/block/relationship structure, identifier semantics |
 | `reference/blocks.md` | choosing a block type or mapping an extension to a parser |
-| `reference/writes.md` | create/update/upload/block payloads |
+| `reference/writes.md` | create/update/upload/block payloads, and lab-notebook ingest |
 | `reference/recipes.md` | worked multi-step solutions |
-| `reference/ingest.md` | transcribing a lab-notebook page into an item |
 | `reference/troubleshooting.md` | anything failing |
 | `assets/compact.jq` | the item-compaction filter |

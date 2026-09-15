@@ -47,10 +47,9 @@ done < files.tsv
 That is the whole retrieval: **about a dozen HTTP requests**, and the only thing
 that reaches your context is `files.tsv`. Then plot it with the snippet in SKILL.md.
 
-Two things to notice. Selecting on `.dat` avoided downloading the 1.4 MB `slurry.jpg`
-attached to the same sample — filter before you fetch. And `/item-graph` was the
-traversal source; the items' own `parent_items` would have found the cells but not the
-electrode.
+Two things to notice: filtering on extension before fetching avoids pulling a large
+photograph attached to the same sample, and the traversal used `/item-graph` rather than
+the items' own `parent_items` (see `data-model.md` for why that matters).
 
 For a stricter file filter, intersect with what an `xrd` block actually accepts:
 

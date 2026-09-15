@@ -32,37 +32,36 @@ from pathlib import Path
 ENDPOINT = {"create": "new-sample", "update": "save-item", "delete": "delete-sample"}
 
 
-def env():
+def env() -> tuple[str, str]:
     """DATALAB_URL and DATALAB_API_KEY, from the environment or ./.env.
 
-    The .env format is documented as plain KEY=value with no quotes, so parsing
-    it needs no helper. If a value looks quoted, say so rather than silently
-    stripping -- a key with quotes attached produces a 401 that reads like a
-    wrong key, which is a bad half-hour.
+    The format is documented as plain KEY=value, unquoted, so this only needs to
+    read it -- not to guess. It does check for quotes, because a quoted key is a
+    43-character secret that measures 45 and produces a 401 reading exactly like
+    a wrong key.
     """
-    out = {k: os.environ.get(k) for k in ("DATALAB_URL", "DATALAB_API_KEY")}
-    if not all(out.values()):
-        envfile = Path(os.environ.get("DATALAB_ENV_FILE", ".env"))
-        if envfile.is_file():
-            for line in envfile.read_text().splitlines():
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, _, v = line.partition("=")
-                    out.setdefault(k.strip(), None)
-                    out[k.strip()] = out.get(k.strip()) or v.strip()
-    missing = [k for k in ("DATALAB_URL", "DATALAB_API_KEY") if not out.get(k)]
+    vals = dict(os.environ)
+    envfile = Path(os.environ.get("DATALAB_ENV_FILE", ".env"))
+    if str(envfile).lower() not in ("none", "/dev/null") and envfile.is_file():
+        for line in envfile.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                vals.setdefault(k.strip(), v.strip())
+    missing = [k for k in ("DATALAB_URL", "DATALAB_API_KEY") if not vals.get(k)]
     if missing:
         raise SystemExit(
             f"dl_plan: {', '.join(missing)} not set.\n"
             "  Put them in .env, one per line, unquoted:\n"
             "      DATALAB_URL=https://your-datalab-api.example.org\n"
             "      DATALAB_API_KEY=your_key_here\n"
-            "  Never pass the key on a command line or paste it into the chat --\n"
-            "  it would be recorded in shell history and in the transcript.")
-    for k, v in out.items():
-        if v and len(v) > 1 and v[0] == v[-1] and v[0] in "\"'":
+            "  Never paste the key into a command line or the chat -- it would be\n"
+            "  recorded in shell history and in the transcript.")
+    for k in ("DATALAB_URL", "DATALAB_API_KEY"):
+        v = vals[k]
+        if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'":
             raise SystemExit(f"dl_plan: {k} in .env is quoted. Remove the quotes.")
-    return out["DATALAB_URL"].rstrip("/"), out["DATALAB_API_KEY"]
+    return vals["DATALAB_URL"].rstrip("/"), vals["DATALAB_API_KEY"]
 
 
 def resolve_api(url: str) -> str:
