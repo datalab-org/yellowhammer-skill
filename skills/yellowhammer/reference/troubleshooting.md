@@ -8,7 +8,7 @@ Most failures are plain HTTP status codes, since you are calling the API directl
 Almost always the `.env` format. It must be plain `KEY=value`:
 
 ```
-DATALAB_URL=https://demo-api.datalab-org.io
+DATALAB_URL=https://your-datalab-api.example.org
 DATALAB_API_KEY=your_key_here
 ```
 
@@ -34,8 +34,7 @@ unaffected.
 
 `DATALAB_URL` is the **UI** host. It returns HTTP 200 with an HTML page for every path,
 so the status looks fine and `jq` then fails on the body. Either use the API host
-(`demo-api.datalab-org.io`), or resolve it from the meta tag as the SKILL.md preflight
-does.
+directly, or resolve it from the meta tag as the SKILL.md preflight does.
 
 ## 401/403 on a specific item
 
@@ -45,7 +44,7 @@ their creator; an admin key can read across users via the client's
 
 ## Cannot reach the instance
 
-Check the URL first: `curl -sS --max-time 10 https://demo-api.datalab-org.io/info`.
+Check the URL first: `curl -sS --max-time 10 "$DATALAB_URL/info"`.
 
 **If you are running inside a sandboxed agent, network access may be disabled by
 default.** Codex CLI blocks it in `workspace-write` mode unless

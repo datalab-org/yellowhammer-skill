@@ -17,6 +17,8 @@
 
 .item_data
 | .files as $files
+# file_id -> filename, so block references read as names rather than opaque ids
+| ([($files // [])[] | {key: (.immutable_id | tostring), value: .name}] | from_entries) as $names
 | del(.display_order, .creator_ids, .file_ObjectIds, .immutable_id,
       .revision, .revisions)
 | .blocks = [ (.blocks_obj // {}) | to_entries[]
@@ -25,9 +27,23 @@
           .collection_id, .available_models, .system_prompt)
     | if .blocktype == "chat"
       then {block_id, blocktype, n_messages: (.messages | length), omitted: true}
-      else del(.messages) end ]
+      else del(.messages)
+           # Both spellings occur: multi-file block types use file_ids.
+           | (((.file_ids // []) + (if .file_id then [.file_id] else [] end))
+              | map($names[tostring] // tostring)) as $f
+           | if ($f | length) > 0 then .files = $f else . end
+           | del(.file_id, .file_ids)
+      end ]
 | del(.blocks_obj)
 | .files = [ ($files // [])[] | {name, size, file_id: .immutable_id} ]
 | .creators = [ (.creators // [])[].display_name ]
 | .relationships = [ (.relationships // [])[] | {item_id, relation, type} ]
+# Fold unit into quantity: removes a key, and removes any chance of the unit
+# being read separately from the number it belongs to.
+| reduce ("synthesis_constituents", "positive_electrode",
+          "negative_electrode", "electrolyte") as $k (.;
+    if (.[$k] | type) == "array"
+    then .[$k] |= [ .[] | if .unit then .quantity = ((.quantity | tostring) + " " + .unit)
+                                        | del(.unit) else . end ]
+    else . end)
 | with_entries(select(.value != null and .value != [] and .value != {} and .value != ""))

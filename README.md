@@ -40,7 +40,7 @@ git clone <this repo> && cd yellowhammer-skill
 cp .env.example .env          # add your DATALAB_API_KEY
 chmod 600 .env
 ./install.sh install          # Claude Code, Codex CLI, Pi
-./tests/smoke.sh              # 23 checks against your instance
+make test                     # 35 offline checks; no key or network needed
 ```
 
 Restart your agent session — skills are enumerated at startup.

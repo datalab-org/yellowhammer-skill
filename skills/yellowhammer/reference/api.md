@@ -70,18 +70,29 @@ state and invites a lost update.
 
 ## Using the Python client
 
-Usually unnecessary — curl is enough. Reach for it for multipart upload and block
-creation, where its logic is non-trivial:
+Usually unnecessary — curl is enough. Reach for it for multipart upload, block creation,
+and graph traversal, where it does real work:
 
 ```python
 # /// script
-# dependencies = ["datalab-api==0.5.3"]
+# dependencies = ["datalab-api>=0.6", "httpx", "networkx"]
 # ///
 from datalab_api import DatalabClient
 DatalabClient.interactive = False        # CLASS attribute, BEFORE constructing
-with DatalabClient("https://demo-api.datalab-org.io", log_level="ERROR") as c:
+with DatalabClient(os.environ["DATALAB_URL"], log_level="ERROR") as c:
     c.upload_file(item_id="ID", file_path="scan.xrdml")
+
+    # 0.6+: the item graph, optionally as a networkx.DiGraph
+    G = c.get_item_graph(item_id="ID", max_depth=3, as_networkx=True)
+    import networkx as nx
+    derived = nx.descendants(G, "ID")
 ```
+
+**`datalab-api` 0.6.0 does not import on a clean install.** Its metadata requires
+`httpx2`, but the source still does `import httpx`, and the `httpx2` distribution
+provides a module called `httpx2`. Adding `httpx` alongside it works, which is why the
+header above lists both. Check whether this is fixed before copying the workaround
+forward.
 
 Run as `uv run script.py < /dev/null`. Three traps, all verified:
 
@@ -89,8 +100,9 @@ Run as `uv run script.py < /dev/null`. Three traps, all verified:
    runs at the end of `__init__` and calls `getpass()` when no key is set — that blocks
    forever in a non-interactive shell, and `getpass` reads `/dev/tty` so redirecting
    stdin does not save you.
-2. **It pins `numpy<2`** via `bokeh~=2.4`. Never install it alongside your analysis
-   environment.
+2. **Before 0.6 it pinned `numpy<2`** via `bokeh~=2.4`, which poisoned any analysis
+   environment. From 0.6 both are optional extras (`datalab-api[plotting]`), and the
+   base install resolves happily alongside numpy 2 and matplotlib.
 3. **`__init__` makes three network calls** before returning, so construct one client
    and reuse it.
 

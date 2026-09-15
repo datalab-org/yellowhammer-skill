@@ -29,7 +29,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SHARED = {"demo", "public"}
 ENDPOINT = {"create": "new-sample", "update": "save-item", "delete": "delete-sample"}
 
 
@@ -56,7 +55,7 @@ def env():
         raise SystemExit(
             f"dl_plan: {', '.join(missing)} not set.\n"
             "  Put them in .env, one per line, unquoted:\n"
-            "      DATALAB_URL=https://demo-api.datalab-org.io\n"
+            "      DATALAB_URL=https://your-datalab-api.example.org\n"
             "      DATALAB_API_KEY=your_key_here\n"
             "  Never pass the key on a command line or paste it into the chat --\n"
             "  it would be recorded in shell history and in the transcript.")
@@ -147,9 +146,9 @@ def main() -> int:
             print("    (none -- the payload already matches the item)")
         print()
 
-    if prefix in SHARED:
-        print("  !! SHARED PUBLIC instance. Anything written here is visible to everyone.")
-        print("     Prefer test items named yhtest_* with a [yh-test] title.\n")
+    # Name the target plainly and let the reader judge it. The skill has no
+    # business deciding which of someone's deployments is precious.
+    print(f"  !! This writes to {api}. Check that is the instance you mean.\n")
 
     body = ({"new_sample_data": {**payload, "item_id": args.item_id, "type": args.type},
              "generate_id_automatically": False} if args.action == "create"

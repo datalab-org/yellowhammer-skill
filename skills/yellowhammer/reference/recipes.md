@@ -15,13 +15,13 @@ down — that keeps it out of the transcript.
 ## Plot the data for everything made from a starting material
 
 The canonical yellowhammer task, start to finish. On the demo instance barcode
-`AN000811` (NMC-811) leads to one electrode sample and two coin cells.
+a starting material typically leads to one or more samples, and to cells built from those.
 
 ```sh
 curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/item-graph"            -o graph.json
 curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/starting-materials/"   -o sm.json
 
-ID=$(jq -r '.items[] | select(.barcode=="AN000811").item_id' sm.json)
+ID=$(jq -r --arg bc "$BARCODE" '.items[] | select(.barcode==$bc).item_id' sm.json)
 
 # Descend two levels. Edges are parent -> child; block nodes are filtered by
 # only following ids that appear as items.

@@ -1,0 +1,52 @@
+{
+  "item_data": {
+    "item_id": "example_sample_01",
+    "refcode": "inst:ABCDEF",
+    "type": "samples",
+    "name": "Example sample",
+    "chemform": "NaCl",
+    "date": "2026-01-02T00:00:00+00:00",
+    "description": "A synthetic fixture. Not from any real instance.",
+    "immutable_id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "last_modified": "2026-01-03T00:00:00+00:00",
+    "revision": 3,
+    "revisions": {"1": {}, "2": {}, "3": {}},
+    "display_order": ["b1", "b2", "b3"],
+    "creator_ids": ["u1"],
+    "file_ObjectIds": ["f1"],
+    "creators": [{"display_name": "A. Person", "contact_email": "a@example.org"}],
+    "collections": [{"collection_id": "proj-x"}],
+    "full_percent": 0,
+    "empty_string": "",
+    "null_field": null,
+    "files": [
+      {"immutable_id": "f1", "name": "pattern.dat", "size": 727835, "type": "data"},
+      {"immutable_id": "f2", "name": "photo.jpg", "size": 1452000, "type": "image"}
+    ],
+    "relationships": [
+      {"item_id": "starting_mat_01", "relation": "parent", "type": "starting_materials",
+       "refcode": "inst:XYZ123", "description": "Is a constituent of"}
+    ],
+    "synthesis_constituents": [
+      {"item": {"item_id": "starting_mat_01", "name": "Table salt", "chemform": "NaCl",
+                "type": "starting_materials"},
+       "quantity": 400.0, "unit": "mg"}
+    ],
+    "blocks_obj": {
+      "b1": {"blocktype": "xrd", "title": "Powder XRD", "block_id": "b1",
+             "item_id": "example_sample_01", "collection_id": null,
+             "file_ids": ["f1"], "wavelength": 1.5406,
+             "bokeh_plot_data": {"huge": "AAAA-pretend-this-is-400kB-of-plot-json"}},
+      "b2": {"blocktype": "media", "title": "Photo", "block_id": "b2",
+             "file_id": "f2", "b64_encoded_image": "iVBORw0KGgo-pretend-this-is-1MB"},
+      "b3": {"blocktype": "chat", "block_id": "b3",
+             "messages": [{"role": "user", "content": "hi"},
+                          {"role": "assistant", "content": "hello"},
+                          {"role": "user", "content": "again"}],
+             "available_models": ["a", "b"], "system_prompt": "long prompt here"}
+    }
+  },
+  "parent_items": [],
+  "child_items": [],
+  "status": "success"
+}

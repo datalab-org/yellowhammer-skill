@@ -13,7 +13,7 @@ on, it goes inside there.
 | `skills/yellowhammer/reference/` | the actual substance — API facts, traps, recipes |
 | `skills/yellowhammer/assets/compact.jq` | item compaction filter |
 | `skills/yellowhammer/scripts/dl_plan.py` | read-only write preview |
-| `tests/` | `test_skill.py` (portability), `smoke.sh` (live) |
+| `tests/` | `test_skill.py` (portability), `test_offline.py` (everything else) |
 | `docs/` | human-facing; never loaded by an agent |
 
 ## Invariants
@@ -27,7 +27,7 @@ on, it goes inside there.
 2. **Never add a script that performs a write.** It would be a write-capable binary that
    a permission rule aimed at `curl` misses — measured, that is exactly how a deny list
    was bypassed. `dl_plan.py` previews and prints a command; it must stay read-only, and
-   `tests/smoke.sh` asserts it issues no request with a body.
+   `tests/test_offline.py` proves it against a loopback server that records POSTs.
 3. **`SKILL.md` names no harness-specific tool and contains no absolute path.**
    `tests/test_skill.py` enforces this; run it before committing.
 4. **Frontmatter carries only `name`, `description`, `license`.** Codex rejects
@@ -38,14 +38,16 @@ on, it goes inside there.
 ## Before committing
 
 ```sh
-python3 tests/test_skill.py    # portability contract
-./tests/smoke.sh               # 23 live checks, mostly asserting documented API facts
-./install.sh status            # copy-mode targets may be stale
+make test           # portability contract + 35 offline checks
+./install.sh status # copy-mode targets may be stale
 ```
 
-`smoke.sh` deliberately tests the **documentation**: if `/samples/` stops keying its
-list `samples`, or `parent_items` becomes complete, a reference file is now lying and
-that matters more than a broken script.
+**Tests must not need a network, a key, or a particular deployment.** An earlier live
+suite pinned item ids from one instance and one person's API key, so nobody else could
+run it. `tests/fixtures/` holds synthetic JSON, and `tests/mockapi.py` is a loopback
+stand-in that records POSTs, so "the preview sends nothing" is asserted rather than
+asserted-about. Those fixtures immediately caught two real regressions in `compact.jq`
+that the live suite had missed for days.
 
 ## Testing writes
 

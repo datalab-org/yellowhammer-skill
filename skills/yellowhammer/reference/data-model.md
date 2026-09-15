@@ -10,7 +10,7 @@ extra schema for electrodes and electrolyte.
 
 | Identifier | Example | Use |
 |---|---|---|
-| `item_id` | `NMC811_e1` | human-chosen, unique per instance. **Use this** for every `dl` command. |
+| `item_id` | `my_sample_01` | human-chosen, unique per instance. **Use this** in URLs. |
 | `refcode` | `demo:BFAATU` | server-assigned, prefixed by instance. Stable and quotable; `GET /items/{refcode}` accepts it. |
 | `immutable_id` | `65d6f3aa91cd...` | internal MongoDB id. You need it for files: `GET /files/{immutable_id}/{name}`. |
 
@@ -52,9 +52,9 @@ An item exposes relationships three ways, and **they do not agree**:
   reflecting only `synthesis_constituents`-derived edges
 - `/item-graph` — the full node/edge graph
 
-Verified on the demo instance: `NMC811_e1_c2` reports **empty** `parent_items`, yet the
-graph contains `NMC811_e1 -> NMC811_e1_c2`. A traversal built on `parent_items` finds
-one item where three exist.
+Measured on a real instance: a cell reported **empty** `parent_items` while the item
+graph carried the edge from the electrode it was built from. A traversal relying on
+`parent_items` silently returns a subset.
 
 **Always use `dl graph`,** which reads `/item-graph` and filters out block nodes (30 of
 49 nodes on the demo instance are blocks). Note that `DatalabClient.get_item()` discards

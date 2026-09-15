@@ -1,5 +1,9 @@
 # Upstream candidates for `datalab-python-api`
 
+**Status against v0.6.0 (2026-09-15):** items 1 and 6 are **done** -- `get_item_graph()`
+was added (with `max_depth` and an optional `networkx` return), and numpy/bokeh became
+optional extras. Items 2, 3, 4, 5 and 7 still stand. One new bug is listed at the end.
+
 Things this repository works around that would be better fixed in the client itself.
 Ranked by value x likelihood of acceptance / invasiveness. Every claim below was
 verified against v0.5.3 source or the live demo instance while building this skill.
@@ -25,7 +29,11 @@ changes for existing keys.
 This is the single change that would most improve datalab's safety story for automated
 clients, and it is the only one on this list that cannot be worked around downstream.
 
-## 1. Expose `/item-graph`, and stop discarding `parent_items`/`child_items`
+## ~~1. Expose `/item-graph`~~ — DONE in 0.6.0
+
+*(kept for the reasoning; `get_item_graph()` now exists)*
+
+### Original report: expose `/item-graph`, and stop discarding `parent_items`/`child_items`
 
 `get_item()` returns `item["item_data"]`, silently dropping the `parent_items` and
 `child_items` the server sent alongside it. Worse, **those fields are incomplete
@@ -74,7 +82,7 @@ a better than 10x reduction, and 0.5 kB as a summary. The project has the same p
 in-product — `/info` reports `ai_integrations.openai: true` and there is a `chat` block
 type. Propose as a separate module with no default behaviour change.
 
-## 6. `load_blocks=True` is an undocumented write, and bokeh should be optional
+## 6. `load_blocks=True` is an undocumented write — bokeh part DONE in 0.6.0
 
 `/update-block` calls `_save_block_to_db()`, so `get_item(load_blocks=True)` and
 `get_block()` mutate server state while reading. This should be documented loudly.
@@ -111,3 +119,18 @@ and hard to argue with. Then PRs for 2, 3 and 4, which are small and mechanical.
 
 The two-phase `--confirm` write gate (a policy choice, not a library concern), `.env`
 loading, and the `.datalab/` cache layout.
+
+
+## 10. v0.6.0 does not import on a clean install
+
+`pyproject.toml` requires `httpx2~=2.13`, but `src/datalab_api/__init__.py` and
+`_base.py` still `import httpx`, and the `httpx2` distribution provides a module named
+`httpx2`. So:
+
+```
+$ uv run --with 'datalab-api==0.6.0' python -c "import datalab_api"
+ModuleNotFoundError: No module named 'httpx'
+```
+
+v0.5.3 imports fine. Installing `httpx` alongside works around it. Either the imports
+should be updated to `httpx2`, or `httpx` should be added back as a dependency.

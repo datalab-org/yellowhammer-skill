@@ -25,7 +25,7 @@ Credentials come from `.env` in the working directory, or the environment. The f
 plain `KEY=value`, **unquoted**:
 
 ```
-DATALAB_URL=https://demo-api.datalab-org.io
+DATALAB_URL=https://your-datalab-api.example.org
 DATALAB_API_KEY=your_key_here
 ```
 
@@ -79,9 +79,11 @@ will not follow that.
 
 **Use `/item-graph` for relationships.** An item's own `parent_items`/`child_items`
 reflect only synthesis-constituent links, so a cell's `is_part_of` edge to its electrode
-is missing. On the demo instance `NMC811_e1_c2` reports empty parents while the graph
-carries `NMC811_e1 -> NMC811_e1_c2` — the difference between finding three derived items
-and finding one. Node types include `blocks`; filter those out before traversing.
+is missing. For deep or repeated traversals the Python client wraps this as
+`get_item_graph(item_id, max_depth=N, as_networkx=True)`, which hands you a
+`networkx.DiGraph` — see `reference/api.md`. A cell can report empty `parent_items` while the graph still carries the
+edge from the electrode it was built from — the difference between finding every derived
+item and finding only some. Node types include `blocks`; filter those out before traversing.
 
 Items are fat. Pipe them through the compaction filter before reading one:
 
@@ -112,9 +114,10 @@ ax.set(xlabel="2theta / degrees", ylabel="Intensity (offset)")
 ax.legend(frameon=False); fig.tight_layout(); fig.savefig("xrd.png")
 ```
 
-Run it with `uv run --with matplotlib --with numpy python plot.py`. **Do not add
-`datalab-api` to that environment** — it pins `numpy<2` via `bokeh~=2.4`. Fetch with
-curl, analyse separately. Never call `plt.show()`; save and report the path.
+Run it with `uv run --with matplotlib --with numpy python plot.py`. Since
+`datalab-api` 0.6 its numpy and bokeh dependencies are optional extras, so you may put
+the client in the same environment if you want it. Never call `plt.show()`; save and
+report the path.
 
 Columnar ASCII (`.dat`, `.xy`, `.xye`, `.csv`) you can parse directly. Binary formats
 (`.xrdml`, `.brml`, `.rasx`, `.mpr`) you cannot — those need datalab's own parser via a

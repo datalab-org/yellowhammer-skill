@@ -42,8 +42,9 @@ Filter before you download. Two signals, and neither is sufficient alone:
 - **block file references** under-match — a block's `file_id` is often `null` even when
   the item carries a parseable file
 
-Take the union. On the demo's `NMC811_e1` that picks exactly the one
-`112136-mythen_summed.dat` and skips the 1.4 MB `slurry.jpg` on the same item.
+Take the union. In practice that picks the diffraction pattern off a sample and skips
+the photograph attached beside it -- which matters, because the photo is often the
+larger file.
 
 ```sh
 EXTS=$(curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/info/blocks" \
