@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 skills/yellowhammer/scripts/dl_plan.py:*)",
+      "Bash(python3 tests/test_skill.py:*)"
+    ]
+  }
+}

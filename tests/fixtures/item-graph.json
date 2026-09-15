@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"data": {"id": "starting_mat_01", "name": "Table salt", "type": "starting_materials"}},
+    {"data": {"id": "example_sample_01", "name": "Example sample", "type": "samples"}},
+    {"data": {"id": "example_cell_01", "name": "Example cell", "type": "cells"}},
+    {"data": {"id": "example_cell_02", "name": "Second cell", "type": "cells"}},
+    {"data": {"id": "b1", "name": "Powder XRD", "type": "blocks"}},
+    {"data": {"id": "b3", "name": "chat", "type": "blocks"}}
+  ],
+  "edges": [
+    {"data": {"source": "starting_mat_01", "target": "example_sample_01"}},
+    {"data": {"source": "example_sample_01", "target": "example_cell_01"}},
+    {"data": {"source": "example_sample_01", "target": "example_cell_02"}},
+    {"data": {"source": "example_sample_01", "target": "b1"}},
+    {"data": {"source": "example_sample_01", "target": "b3"}}
+  ],
+  "status": "success"
+}
