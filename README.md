@@ -1,139 +1,200 @@
-# yellowhammer-agent
+# yellowhammer-skill
 
-A portable **Agent Skill** for [*datalab*](https://github.com/datalab-org/datalab), the
-electronic lab notebook for experimental materials chemistry.
+An Agent Skill for [*datalab*](https://github.com/datalab-org/datalab), the electronic
+lab notebook for experimental materials chemistry.
 
-Point Claude Code, Codex CLI, or Pi at your datalab instance and ask questions in
-plain language: *"plot the XRD data for everything made from the starting material with
-barcode AN000811"*, *"what has Alice been working on this month?"*, *"take this photo of
-my lab book and create a sample for it"*.
+Install it, point it at your datalab instance, and ask your coding agent questions in
+plain language:
 
-## Why this is a skill and not an agent
+> *"Which samples were made from the starting material with barcode BC-0042?"*
+>
+> *"Plot the XRD data for everything derived from that sample."*
+>
+> *"What has Alice added this month, and which of it has electrochemistry blocks?"*
+>
+> *"Here's a photo of my lab notebook page — create a sample for it."*
 
-yellowhammer has been built twice as a bespoke agent. The insight behind this version is
-that **almost none of that machinery needs to exist any more** — modern agent harnesses
-provide it natively:
+The agent queries datalab's REST API directly, pulls attached instrument files, and
+analyses them locally. It will not change anything in your datalab without showing you
+what it intends to send and waiting for you to approve it.
 
-| The old agent hand-built | A coding agent already has |
-|---|---|
-| a cached `item_manifest` | a file on disk |
-| a whoosh full-text index | `ripgrep` and `jq` |
-| `search_buffer` / `items_buffer` | files on disk |
-| sub-agents to inspect buffers without blowing the context | its own subagent facility |
-| a `code_writer` sub-agent with a 447-line API prompt | a reference doc and a shell |
-| image parsing for lab-book photos | native multimodal input |
-| a Jupyter `%%llm` magic as the UI | the agent CLI itself |
+Works with **Claude Code**, **Codex CLI**, and **Pi**.
 
-What genuinely had to be written is small: **token compaction** of datalab's very fat
-JSON, and a handful of convenience verbs. That is this repository.
+## Requirements
 
-The same logic applies one level further down, and this repo learned it the hard way:
-having deleted the agent, do not rebuild it as a CLI. See *Almost no code* below.
+- `python3`, `curl`, `jq`
+- an agent that supports Agent Skills (see [Supported agents](#supported-agents))
+- a datalab account and API key
+- [`uv`](https://docs.astral.sh/uv/) — optional, convenient for ad-hoc analysis
+  environments
 
 ## Install
 
-Requires `python3`, `curl` and `jq`. [`uv`](https://docs.astral.sh/uv/) is handy for
-ad-hoc analysis environments but is not required.
+```sh
+git clone https://github.com/datalab-org/yellowhammer-skill
+cd yellowhammer-skill
+./install.sh install
+```
+
+`install.sh` places the skill wherever each agent on your machine looks for skills, and
+skips agents you do not have. `./install.sh status` shows what is installed, and
+`./install.sh uninstall` removes only what it installed.
+
+**Restart your agent session afterwards** — skills are discovered at startup.
+
+## Configure
+
+Create `.env` in the directory you work from:
 
 ```sh
-git clone <this repo> && cd yellowhammer-skill
-cp .env.example .env          # add your DATALAB_API_KEY
+cp .env.example .env
 chmod 600 .env
-./install.sh install          # Claude Code, Codex CLI, Pi
-make test                     # 35 offline checks; no key or network needed
 ```
 
-Restart your agent session — skills are enumerated at startup.
+```
+DATALAB_URL=https://your-datalab-api.example.org
+DATALAB_API_KEY=your_key_here
+```
 
-Get an API key by logging into your datalab instance and using the account menu.
-**Never pass it on a command line**; it would land in shell history and the agent
-transcript.
+Get an API key by logging in to your datalab instance and opening the account menu.
 
-## Portability
+Three things that will otherwise cost you an afternoon:
 
-One `SKILL.md` serves all three harnesses. Its frontmatter carries only the three keys
-they all accept (`name`, `description`, `license`) — Codex's validator rejects anything
-outside a small allowlist, so it sets the contract. `tests/test_skill.py` enforces this,
-along with rules that keep the body portable: no harness-specific tool names, no
-absolute paths, no dangling reference links.
+- **No quotes.** `DATALAB_API_KEY="abc"` sends the quotes along with the key, and the
+  server rejects it exactly as it would a wrong key.
+- **Use these exact variable names.** The `datalab-api` Python package reads
+  `DATALAB_API_KEY`, so the upload and data-block features work with no extra setup.
+- **Prefer your API URL** (usually the web address with an `-api` suffix). The web
+  address also works — the API address is read from the page — but it costs an extra
+  request.
 
-| Harness | Install path | Status |
+Never paste your key into a chat or a command line: it would be recorded in your shell
+history and in the agent's transcript.
+
+## Use
+
+Just ask. The skill activates when your question mentions datalab, a sample, a cell, a
+starting material, a refcode or barcode, or a datalab URL.
+
+A typical session:
+
+```
+> Which samples came from the starting material with barcode BC-0042?
+
+  Three, all derived from one electrode film:
+    ELEC-0042    NMC electrode film
+      CELL-0042a coin cell
+      CELL-0042b coin cell
+
+> Plot their XRD data.
+
+  Downloaded 3 .dat files (skipped the 1.4 MB photo on the same sample)
+  Wrote xrd.png — three patterns, offset, labelled by item.
+```
+
+Ask for the underlying commands at any point; the skill is a thin layer over datalab's
+REST API and everything it does is ordinary `curl` and `jq` you can inspect and re-run.
+`skills/yellowhammer/examples/` holds runnable scripts for common tasks, each tested
+against a mock server so it cannot silently go stale.
+
+### Writing to datalab
+
+Creating or changing items always goes through a preview first:
+
+```
+  instance : https://your-datalab-api.example.org  (prefix: lab)
+  action   : UPDATE  SAMPLE-0042
+  exists?  : yes
+
+  changes (1 field):
+  - name                   "NMC electrode, first attempt"
+  + name                   "NMC electrode, 900C 12h"
+
+  !! This writes to https://your-datalab-api.example.org. Check that is the
+     instance you mean.
+
+  Nothing has been sent. Show this plan to the user and wait for approval.
+  After they approve, run exactly:
+
+    curl -sS -X POST -H "Content-Type: application/json" \
+         -H "DATALAB-API-KEY: $DATALAB_API_KEY" \
+         --data @/tmp/datalab-write-body.json \
+         "https://your-datalab-api.example.org/save-item/"
+```
+
+You then approve it, and only then is anything sent. `dl_plan.py`, the script that
+produces this, is read-only and cannot itself write.
+
+Two limits worth knowing:
+
+- **This is a convention, not a sandbox.** Your API key carries your full permissions,
+  and datalab has no read-only keys, so no setting can express "let the agent read but
+  not write". The preview exists so your approval is informed, not to make writing
+  impossible.
+- If you want a hard guarantee for a session, do not put `DATALAB_API_KEY` in the
+  environment at all, and supply it only when you intend to write.
+
+The repository ships a `.claude/settings.json` that allows the read-only helpers without
+prompting and leaves everything else to your agent's normal approval flow.
+
+## Supported agents
+
+| Agent | Installed to | Status |
 |---|---|---|
-| Claude Code | `~/.claude/skills/yellowhammer` (symlink) | **verified end to end** |
-| Codex CLI | `~/.codex/skills/yellowhammer` (copy) | installs; passes Codex's own bundled validator |
-| Pi | `~/.pi/agent/skills/yellowhammer` (copy) | written to spec, **not yet tested** |
+| Claude Code | `~/.claude/skills/yellowhammer` | verified end to end |
+| Codex CLI | `~/.codex/skills/yellowhammer` | installs and passes Codex's own skill validator |
+| Pi | `~/.pi/agent/skills/yellowhammer` | written to the spec, not yet tested |
 
-Codex blocks network access by default in its `workspace-write` sandbox, so datalab
-calls fail until that is enabled. See `docs/harnesses.md`.
+**Codex** blocks network access by default in its `workspace-write` sandbox, so datalab
+calls fail until you enable it:
 
-## Almost no code
+```toml
+# ~/.codex/config.toml
+[sandbox_workspace_write]
+network_access = true
+```
 
-datalab is a plain JSON REST API, and a coding agent can call it. So this skill is
-mostly **knowledge**: 205 lines of code against 800 of documentation.
+See [`docs/harnesses.md`](docs/harnesses.md) for per-agent detail.
 
-The canonical task — find a starting material by barcode, traverse to everything made
-from it, download only the XRD files, plot them — is **22 lines** of curl, `jq` and
-matplotlib written on the spot:
+## What is in the repository
+
+```
+skills/yellowhammer/     the skill itself; this is all that gets installed
+  SKILL.md               entry point
+  reference/             API details, data model, block types, writes, recipes
+  examples/              runnable scripts for common tasks, one per file
+  assets/compact.jq      reduces datalab's verbose item JSON ~15x
+  scripts/dl_plan.py     read-only preview of a proposed write
+install.sh               install / status / uninstall
+tests/                   offline test suite; no network or credentials needed
+docs/                    design notes and upstream contribution candidates
+```
+
+The skill is mostly documentation rather than code, on the principle that a coding agent
+can call a JSON REST API perfectly well on its own and mainly needs to know the shape of
+the data and where the traps are. [`docs/lineage.md`](docs/lineage.md) records how the
+project arrived at that, including the two designs that were built and discarded.
+
+## Development
 
 ```sh
-set -a; . ./.env; set +a; API=${DATALAB_URL%/}
-curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/item-graph" -o graph.json
-ID=$(curl -sS -H "DATALAB-API-KEY: $DATALAB_API_KEY" "$API/starting-materials/" \
-     | jq -r '.items[] | select(.barcode=="AN000811").item_id')
-# ...traverse graph.json, pick .dat files, download, plot. See reference/recipes.md.
+make test        # portability contract, offline suite, and every shipped example
+                 # no key or network required
+make status      # whether installed copies are up to date
 ```
 
-An earlier draft wrapped all of that in ~1,960 lines of CLI. It was deleted: the wrapper
-was slower to use than writing the code, and it hid the API instead of teaching it.
+After editing the skill, re-run `./install.sh install` to refresh copy-mode installs.
 
-What survives is only what cannot be a document:
+Rough edges that belong in `datalab-python-api` rather than here are tracked in
+[`docs/upstream.md`](docs/upstream.md).
 
-| | Why it exists |
-|---|---|
-| `scripts/dl_plan.py` (172) | previews a write — **read-only, it cannot mutate**. It shows the diff, flags a shared instance or a non-test delete, and prints the curl to run. Its value is that the preview is a *tool result* rather than the agent's own account of what it is about to send. |
-| `assets/compact.jq` (33) | the one piece of real domain knowledge — which datalab fields are enormous. 15x reduction on a typical item. |
+## Credits
 
-### Writes, and what actually stops them
-
-Honestly: nothing in this repo can. The agent holds a full-permission key and a shell.
-
-datalab has no read-only API keys, so **no permission rule can express "reads yes, writes
-no"** for a shell-issued REST call. We measured this: a deny list matching `curl` did not
-prevent a write, while denying the interpreters outright blocked reads as well.
-
-An earlier draft shipped a write-capable `dl_write.py` and called it a safety interlock.
-That was wrong twice over — its dry-run default is one extra call to step over, and the
-script was itself a write-capable binary that a `curl`-shaped deny rule misses. It was
-replaced by a read-only previewer.
-
-The controls that are real, in order:
-
-1. the human keeping `DATALAB_API_KEY` out of the environment except when a write is
-   intended — the only true capability separation available today
-2. the harness's approval prompt on the `curl ... -X POST` command, which is why
-   `.claude/settings.json` allowlists only the read-only scripts and deliberately does
-   **not** allowlist `curl` or `python3` broadly
-3. the instruction in SKILL.md, which is cooperative
-
-See `docs/upstream.md` — read-only API keys would collapse this to one line of config.
-
-## Lineage
-
-| Year | Project | Contribution |
-|---|---|---|
-| 2024 | [`bocarsly-group/llm-hackathon-2024`](https://github.com/bocarsly-group/llm-hackathon-2024) | the original multimodal tool-calling demo, and the two challenge tasks that still define "working" |
-| 2024–25 | [`datalab-org/yellowhammer`](https://github.com/datalab-org/yellowhammer) | LangChain + a Jupyter `%%llm` magic; established that generating API code beats a fixed tool schema |
-| 2025 | [`yue-here/yellowhammer@refactor/langchain-to-pydantic`](https://github.com/yue-here/yellowhammer/tree/refactor/langchain-to-pydantic) | pydantic-AI rewrite; established that token compaction of datalab JSON is the real problem |
-| 2026 | this repository | a portable Agent Skill — the harness is the harness |
-
-`docs/lineage.md` maps every old component to what replaced it. See `CREDITS.md`.
-
-## Contributing upstream
-
-Several rough edges belong in `datalab-python-api` rather than here — exposing
-`/item-graph`, giving `get_item_files` a destination, making `interactive` a
-constructor argument. `docs/upstream.md` lists them with evidence, ranked.
+Continues the work of [yeLLowhaMMer](https://github.com/bocarsly-group/llm-hackathon-2024)
+(LLM Hackathon for Applications in Materials and Chemistry, 2024) and
+[datalab-org/yellowhammer](https://github.com/datalab-org/yellowhammer). See
+[`CREDITS.md`](CREDITS.md).
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See [`LICENSE`](LICENSE).
