@@ -87,7 +87,25 @@ def get_json(url: str, key: str | None = None):
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None
+        if exc.code in (401, 403):
+            raise SystemExit(
+                f"dl_plan: {exc.code} on {url}\n"
+                "  The key was rejected. Check DATALAB_API_KEY is not quoted in .env,\n"
+                "  and that it belongs to this instance.")
         raise SystemExit(f"dl_plan: {exc.code} on {url}")
+    except urllib.error.URLError as exc:
+        # Otherwise this surfaces as a bare urllib traceback, which tells the
+        # reader nothing about which of the two likely causes it was.
+        raise SystemExit(
+            f"dl_plan: cannot reach {url}\n"
+            f"  {exc.reason}\n"
+            "  Check DATALAB_URL in .env. If you are inside a sandboxed agent,\n"
+            "  network access may be disabled -- see reference/troubleshooting.md.")
+    except json.JSONDecodeError:
+        raise SystemExit(
+            f"dl_plan: {url} did not return JSON.\n"
+            "  If DATALAB_URL points at a datalab web interface rather than its API,\n"
+            "  every path returns an HTML page with status 200.")
 
 
 def main() -> int:
@@ -135,7 +153,8 @@ def main() -> int:
             print()
     else:
         changed = [k for k in sorted(payload) if (current or {}).get(k) != payload[k]]
-        print(f"  {'changes' if current else 'payload'} ({len(changed)} field(s)):")
+        n = len(changed)
+        print(f"  {'changes' if current else 'payload'} ({n} field{'' if n == 1 else 's'}):")
         for k in changed:
             old = (current or {}).get(k)
             if old is not None:
